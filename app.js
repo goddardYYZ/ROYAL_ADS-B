@@ -39,7 +39,21 @@ function render(){
   $('signal').className=state.demo||state.status!=='Receiving'?'warn':''
   $('totals').textContent=state.rows.filter(a=>!a.network).length+' local  /  '+state.messages?.toLocaleString()+' messages'
   $('message').textContent=state.lookup+(state.catalog?' · '+state.catalog:'')+(state.network?' · NET '+state.network+' '+state.rows.filter(a=>a.network).length:'')
-  $('airport').textContent='◎ '+(state.code||'Set airport')
+  const airport=$('airport')
+  if(state.code==='My location'){
+    if(airport.dataset.icon!=='radar'){
+      const icon=document.createElement('canvas')
+      icon.width=icon.height=24
+      icon.getContext('2d').drawImage(radarSymbol(),0,0,24,24)
+      airport.replaceChildren(icon)
+      airport.dataset.icon='radar'
+    }
+  }else{
+    airport.dataset.icon=''
+    airport.textContent='◎ '+(state.code||'Set airport')
+  }
+  airport.title='Change map centre · '+(state.code||'Set airport')
+  airport.setAttribute('aria-label',airport.title)
   $('clock').textContent=new Date().toISOString().slice(11,19)+' UTC'
   for(const id in options)$(id).classList.toggle('on',options[id])
   $('tilt').textContent=options.tilt?'3D':'2D'
@@ -104,6 +118,7 @@ $('quit').onclick=async()=>{
     poll()
     return
   }
+  stopPlayer()
   document.title='ROYAL ADS-B · Stopped'
   document.onkeydown=null
   if(viewer)viewer.useDefaultRenderLoop=false
@@ -202,6 +217,47 @@ $('settings').onclick=()=>{
     if(autoPhotos&&selected)photo(selected,false,true)
   }
 }
+async function savedRadars(){
+  const sites=await api('sites')
+  const source=state.receiverPoint||state.center
+  const coordinates=p=>p.map(n=>n.toFixed(6)).join(', ')
+  const save=source?'<p>Save '+(state.receiverPoint?'the active receiver':'the current map centre')+' · '+coordinates(source)+'</p>'+
+    '<form id="newSite"><input id="siteName" required maxlength="48" placeholder="Radar name" aria-label="Radar name">'+btn('addSite','Save location')+'</form>':''
+  panel('Saved radars','<p>Select a location to set the fixed receiver and centre both maps there. This replaces GPSD tracking.'+
+    (state.demo?' Demo locations last only for this session.':'')+'</p><div id="siteRows"></div>'+save+btn('newPin','Pin another location'))
+  $('newPin').onclick=()=>startPin()
+  if(source)$('newSite').onsubmit=async e=>{
+    e.preventDefault()
+    await api('save-site',{point:source,name:$('siteName').value})
+    await savedRadars()
+  }
+  for(const site of sites){
+    const row=document.createElement('div')
+    row.className='row siteRow'
+    const use=document.createElement('button'),remove=document.createElement('button')
+    use.textContent=site.name
+    const coords=document.createElement('small')
+    coords.textContent=coordinates([site.lat,site.lon])
+    use.append(coords)
+    use.onclick=async()=>{
+      Object.assign(state,await api('use-site',{id:site.id}))
+      follow=false;inTable=false;lastCentre=''
+      $('panel').close()
+      render()
+      notify('Receiver set to '+site.name)
+    }
+    remove.textContent='Remove'
+    remove.onclick=async()=>{
+      if(!confirm('Remove '+site.name+' from saved radars? Coverage history will be kept.'))return
+      await api('delete-site',{id:site.id})
+      await savedRadars()
+    }
+    row.append(use,remove)
+    $('siteRows').append(row)
+  }
+}
+$('sitesBtn').onclick=savedRadars
+
 async function center(q){
   await api('center',q);follow=false;inTable=false;$('panel').close()
   state=await api('state');render()

@@ -31,6 +31,16 @@ Choose **Pin my location** in the top bar or Coverage, or choose **Refine on sat
 
 **Use this spot** sets the fixed receiver position and map centre for this session, replacing GPSD tracking. Future coverage samples and aircraft distances use the new point. Existing records stay unchanged. **Cancel** or **Esc** discards the draft. The picker requires satellite access and WebGL. Manual coordinates remain available under Coverage.
 
+### Saved radars and distance rings
+
+Enter an optional name while placing your pin, or choose **Saved radars → Save location** to bookmark your current receiver. When coverage is paused the menu offers the map centre instead. Selecting a site sets the fixed receiver and the distance reference, replacing GPSD tracking. Names and coordinates stay in the local SQLite archive across restarts. Remove deletes only that bookmark. Demo bookmarks live in memory.
+
+The gold radar icon marks your location on the satellite globe and offline radar. Airport centres retain their codes. **Rings** toggles satellite distance circles around the selected map centre at 10, 25, 50, 100, 150 and 200 km. These use the same horizontal distance model as the aircraft table. They do not indicate measured reception range.
+
+### YouTube player
+
+Open **Music**, enter a YouTube video or live URL that permits embedding, choose **Load**, then press play in the visible player. The volume slider goes from 0 (mute) to 100. Mute remembers the previous nonzero level during the session. The slider setting is saved in this browser. **Stop & close** or **Quit** stops playback. No stream is bundled or requested at launch. Loading a video contacts YouTube and is subject to provider, browser, and embedding restrictions.
+
 ## Receiver
 
 - The app checks active aircraft.json files in /run for readsb, dump1090-fa, dump1090-mutability and dump1090. Otherwise it tries to start an installed decoder. Close other programs using the same dongle first. Restart only stops a decoder started by this app.

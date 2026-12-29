@@ -6,7 +6,7 @@ const gold='#edc582', rad=Math.PI/180
 let yaw=-.28, pitch=.91, radius=100, targets=[], drag, tilesOn=false
 let state={rows:[],points:[]}, selected='', follow=false
 const preferences=JSON.parse(localStorage.royalDisplay||'{}')
-const options=Object.assign({labels:true,trail:true,legendBtn:true,toggleList:innerWidth>620,tilt:true},preferences)
+const options=Object.assign({rings:true,labels:true,trail:true,legendBtn:true,toggleList:innerWidth>620,tilt:true},preferences)
 const valid=a=>Number.isFinite(a.lat) && Number.isFinite(a.lon) && Math.abs(a.lat)<=90 && Math.abs(a.lon)<=180 && (a.seen_pos??a.seen??Infinity)<60
 const altitude=a=>a.alt_baro??a.altitude
 const call=a=>a.flight?.trim()||a.hex.toUpperCase()
@@ -74,8 +74,11 @@ function draw(){
   }
   if(state.center){
     const [x,y]=project(...xy(...state.center))
-    line([[x-7,y],[x+7,y]],gold,2);line([[x,y-7],[x,y+7]],gold,2)
-    label(state.code,x,y+20,gold,12)
+    if(state.code==='My location')ctx.drawImage(radarSymbol(),x-17,y-17,34,34)
+    else{
+      line([[x-7,y],[x+7,y]],gold,2);line([[x,y-7],[x,y+7]],gold,2)
+      label(state.code,x,y+20,gold,12)
+    }
   }
   if(options.trail && focus && state.trackId===selected){
     let last
@@ -136,3 +139,23 @@ canvas.onpointerup=e=>{
   drag=null
 }
 new ResizeObserver(draw).observe(canvas)
+
+let cachedRadar
+function radarSymbol(){
+  if(cachedRadar)return cachedRadar
+  const icon=document.createElement('canvas')
+  icon.width=icon.height=96
+  const g=icon.getContext('2d')
+  g.translate(48,48)
+  g.fillStyle='#071018';g.strokeStyle=gold;g.lineWidth=4
+  g.beginPath();g.arc(0,0,43,0,Math.PI*2);g.fill();g.stroke()
+  g.beginPath();g.arc(0,0,25,0,Math.PI*2);g.stroke()
+  g.fillStyle='#edc58266';g.beginPath();g.moveTo(0,0);g.arc(0,0,41,-1.6,-.75);g.fill()
+  g.beginPath();g.moveTo(0,0);g.lineTo(30,-28);g.stroke()
+  g.fillStyle=gold
+  for(const [x,y,r] of [[0,0,6],[-15,9,4],[13,-31,5]]){
+    g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill()
+  }
+  cachedRadar=icon
+  return icon
+}

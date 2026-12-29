@@ -181,6 +181,24 @@ class Receiver:
                 self.data.next_request = time.monotonic()+1.6
                 self.pending = network.submit(info.api_lookup,*self.request,key=os.getenv('HEXDB_API_KEY'))
 
+    def save_site(self, name, point):
+        if not isinstance(name,str) or not 1<=len(name.strip())<=48 or not name.isprintable():
+            raise ValueError('Enter a radar name with 1 to 48 characters.')
+        db = self.archive.open()
+        with db:
+            result = db.execute('INSERT OR IGNORE INTO radar_sites(name,lat,lon) VALUES (?,?,?)',
+                                (name.strip(),*point))
+            if not result.rowcount:
+                raise ValueError('That radar name is already in use. Choose another name.')
+
+    def set_site(self, point):
+        self.ob.manual(*point)
+        self.auto_location = False
+        self.center, self.code = point, 'My location'
+        self.centre_accuracy = None
+        return dict(center=point,code=self.code,receiverPoint=point,
+                    centreAccuracy=None,autoLocation=False)
+
     def query(self, action, q):
         store = self.ob.store
         if action == 'restart':
@@ -203,12 +221,23 @@ class Receiver:
             return dict(applied=True, coverage=accuracy <= 100)
         elif action == 'pin-location':
             point = radar.position(*q['point'])
-            self.ob.manual(*point)
-            self.auto_location = False
-            self.center, self.code = point, 'My location'
-            self.centre_accuracy = None
-            return dict(center=point,code=self.code,receiverPoint=point,
-                        centreAccuracy=None,autoLocation=False)
+            if q.get('name'):
+                self.save_site(q['name'],point)
+            return self.set_site(point)
+        elif action == 'sites':
+            db = self.archive.open()
+            return [dict(row) for row in db.execute('SELECT * FROM radar_sites ORDER BY name COLLATE NOCASE')]
+        elif action == 'save-site':
+            self.save_site(q['name'],radar.position(*q['point']))
+        elif action == 'use-site':
+            row = self.archive.open().execute('SELECT lat,lon FROM radar_sites WHERE id=?',(q['id'],)).fetchone()
+            if not row:
+                raise ValueError('Saved radar location no longer exists.')
+            return self.set_site(radar.position(*row))
+        elif action == 'delete-site':
+            db = self.archive.open()
+            with db:
+                db.execute('DELETE FROM radar_sites WHERE id=?',(q['id'],))
         elif action == 'center':
             self.centre_accuracy = None
             self.auto_location = False
@@ -323,7 +352,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/style.css'):
+        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/style.css'):
             return self.send_error(404)
         path = ROOT/('index.html' if self.path=='/' else self.path[1:])
         self.reply(path.read_bytes(),{'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.suffix])

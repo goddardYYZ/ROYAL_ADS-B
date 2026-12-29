@@ -73,3 +73,28 @@ a{color:var(--gold)}
 #pinCoords{margin-top:5px;white-space:normal}
 #savePin{color:#15120e;background:var(--gold);font-weight:650}
 #savePin:disabled{opacity:.45;cursor:default}
+#airport canvas{display:block}
+#airport[data-icon="radar"]{padding:4px 8px}
+#earth[hidden]~#tools #rings,.pinning #sitesBtn{display:none}
+.siteRow{padding:5px 0;border-bottom:1px solid var(--line)}
+.siteRow button:first-child{text-align:left;flex:1;white-space:normal;overflow-wrap:anywhere}
+.siteRow small{margin-top:4px}
+#playerDock{width:clamp(290px,25vw,385px);flex:none;padding:12px;background:var(--panel);border-left:1px solid var(--line);overflow:auto}
+#videoForm{display:flex;gap:5px;margin:12px 0}
+#videoURL,#volume{flex:1;min-width:0;accent-color:var(--gold)}
+#level{min-width:44px;text-align:right;font:13px monospace}
+#screen iframe{border:0;display:block;margin-bottom:10px}
+#playStatus{margin-top:10px;white-space:normal}
+@media(max-width:1150px){
+  #playerDock{width:100%;display:grid;grid-template-columns:minmax(205px,36%) 1fr;align-items:center;gap:4px 14px;border-top:1px solid var(--line);max-height:46vh}
+  #screen{grid-row:1/5;grid-column:1}
+  main:has(#playerDock:not([hidden])){flex-wrap:wrap}
+  main:has(#playerDock:not([hidden]))>#view,main:has(#playerDock:not([hidden]))>aside,main:has(#playerDock:not([hidden]))>#grid{height:calc(100% - min(46vh,240px))}
+  #videoForm{margin:0}
+}
+@media(max-width:560px){
+  #playerDock{display:block}
+  header{gap:4px}
+  header button{padding:6px}
+  .brand{font-size:13px}
+}

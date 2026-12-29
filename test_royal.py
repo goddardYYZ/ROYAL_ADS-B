@@ -145,6 +145,26 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.r.center,tuple(point))
         self.assertEqual(self.r.ob.location.lat,point[0])
 
+    def test_saved_radars(self):
+        point=[43.677,-79.622]
+        self.r.query('pin-location',dict(name='Home',point=point))
+        self.r.archive.close()
+        sites=self.r.query('sites',{})
+        self.assertEqual(sites[0]['name'],'Home')
+        with self.assertRaises(ValueError):
+            self.r.query('pin-location',dict(name='home',point=[1,2]))
+        self.assertEqual(self.r.center,tuple(point))
+        self.r.query('save-site',dict(name='Field',point=[45,13]))
+        self.r.query('pin-location',dict(point=[10,20]))
+        self.r.query('use-site',sites[0])
+        self.assertEqual(self.r.center,tuple(point))
+        self.assertEqual(self.r.ob.location.lon,point[1])
+        self.r.query('delete-site',sites[0])
+        self.assertEqual([s['name'] for s in self.r.query('sites',{})],['Field'])
+        self.assertEqual(self.r.center,tuple(point))
+        with self.assertRaises(ValueError):
+            self.r.query('use-site',sites[0])
+
     def test_demo_http(self):
         self.args.demo=True
         royal.receiver=royal.Receiver(self.args,self.folder)
@@ -169,7 +189,7 @@ class Tests(unittest.TestCase):
                 self.assertIn('errorMessage',post('profile',id='c00000'))
                 with self.assertRaises(HTTPError):
                     urlopen(origin+'/state',b'{}')
-                for path in ('/','/app.js','/map.js','/globe.js','/style.css'):
+                for path in ('/','/app.js','/map.js','/globe.js','/player.js','/style.css'):
                     with urlopen(origin+path) as response:
                         self.assertTrue(response.read())
                 self.assertFalse(royal.history.db_path().exists())

@@ -126,8 +126,7 @@ function drawGlobe(){
     if(prev){Object.assign(prev,props);return prev}
     return viewer.entities.add({id,...props})
   }
-  if(state.center)put('airport',{position:cart(centre[1],centre[0]),label:{text:state.code,
-    font:'bold 16px monospace',fillColor:C.Color.GOLD,showBackground:true,heightReference:C.HeightReference.CLAMP_TO_GROUND}})
+  if(state.center)globeReference(C,centre,ids)
   const rows=filtered().filter(valid)
   $('count').textContent=rows.length+' plotted'
   let focus
@@ -194,6 +193,7 @@ async function startPin(point=state.receiverPoint||state.center,accuracy=state.c
   lastFollow=''
   viewer.entities.removeAll()
   document.body.classList.add('pinning')
+  $('pinName').value=''
   $('pinBar').hidden=false
   $('savePin').disabled=true
   $('pinCoords').textContent='Click the satellite image at your antenna. Click again to adjust.'
@@ -247,7 +247,7 @@ async function savePin(){
   draft.saving=true
   $('savePin').disabled=true
   try{
-    const result=await api('pin-location',{point:draft.point})
+    const result=await api('pin-location',{point:draft.point,name:$('pinName').value.trim()})
     Object.assign(state,result)
     finishPin(true)
     notify('Receiver set. Map and aircraft distances now use your pin.')
@@ -260,3 +260,43 @@ async function savePin(){
 $('pin').onclick=()=>startPin()
 $('cancelPin').onclick=()=>finishPin()
 $('savePin').onclick=savePin
+
+// Same spherical Earth radius as the local distance column.
+function ringPoint([lat,lon],km,bearing){
+  const phi=lat*rad,b=bearing*rad,d=km/6371.0088
+  const sinLat=Math.sin(phi)*Math.cos(d)+Math.cos(phi)*Math.sin(d)*Math.cos(b)
+  const next=Math.asin(Math.max(-1,Math.min(1,sinLat)))
+  const dl=Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(phi),Math.cos(d)-Math.sin(phi)*Math.sin(next))
+  return [next/rad,((lon+dl/rad+540)%360)-180]
+}
+function globeReference(C,centre,ids){
+  const [lat,lon]=centre,cart=C.Cartesian3.fromDegrees
+  const key=centre.join(',')+'/'+state.code
+  function add(id,build){
+    const uid='reference/'+key+'/'+id
+    ids.add(uid)
+    if(!viewer.entities.getById(uid))viewer.entities.add({id:uid,...build()})
+  }
+  const ground={heightReference:C.HeightReference.CLAMP_TO_GROUND,disableDepthTestDistance:Infinity}
+  add('centre',()=>({
+    position:cart(lon,lat),
+    ...(state.code==='My location'
+      ?{billboard:{image:radarSymbol(),width:38,height:38,...ground}}
+      :{label:{text:state.code,font:'bold 16px monospace',fillColor:C.Color.GOLD,showBackground:true,...ground}})
+  }))
+  if(!options.rings)return
+  for(const km of [10,25,50,100,150,200]){
+    add(km,()=>{
+      const points=[]
+      for(let angle=0;angle<=360;angle+=2){
+        const [y,x]=ringPoint(centre,km,angle)
+        points.push(cart(x,y))
+      }
+      const [y,x]=ringPoint(centre,km,65)
+      return {position:cart(x,y),
+        polyline:{positions:points,clampToGround:true,width:1.6,material:C.Color.fromCssColorString('#edc582').withAlpha(.72)},
+        label:{text:km+' km',font:'bold 12px monospace',showBackground:true,fillColor:C.Color.WHITE,
+          distanceDisplayCondition:new C.DistanceDisplayCondition(0,km*30000),...ground}}
+    })
+  }
+}

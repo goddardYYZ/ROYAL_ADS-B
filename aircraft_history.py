@@ -94,6 +94,11 @@ def db_path():
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS radar_sites (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+ lat REAL NOT NULL, lon REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS aircraft (
  address TEXT PRIMARY KEY,
  first_seen REAL, last_seen REAL,
