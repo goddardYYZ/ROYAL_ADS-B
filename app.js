@@ -38,7 +38,7 @@ function render(){
   $('signal').textContent=(state.demo?'DEMO • ':'1090 MHz • ')+state.status
   $('signal').className=state.demo||state.status!=='Receiving'?'warn':''
   $('totals').textContent=state.rows.filter(a=>!a.network).length+' local  /  '+state.messages?.toLocaleString()+' messages'
-  $('message').textContent=state.lookup+(state.network?' · NET '+state.network+' '+state.rows.filter(a=>a.network).length:'')
+  $('message').textContent=state.lookup+(state.catalog?' · '+state.catalog:'')+(state.network?' · NET '+state.network+' '+state.rows.filter(a=>a.network).length:'')
   $('airport').textContent='◎ '+(state.code||'Set airport')
   $('clock').textContent=new Date().toISOString().slice(11,19)+' UTC'
   for(const id in options)$(id).classList.toggle('on',options[id])
@@ -67,13 +67,60 @@ function render(){
   }
   draw()
 }
+let quitting=false,locationRequested=false
+function startupLocation(){
+  if(locationRequested||state.demo||!state.autoLocation)return
+  locationRequested=true
+  const unavailable=()=>{
+    if(!quitting&&state.autoLocation)notify('Location unavailable. Keeping the current map centre. Use my location to retry.')
+  }
+  try{
+    if(!navigator.geolocation)return unavailable()
+    navigator.geolocation.getCurrentPosition(async({coords})=>{
+      if(quitting||!state.autoLocation)return
+      try{
+        const {latitude,longitude,accuracy}=coords
+        const result=await api('startup-location',{point:[latitude,longitude],accuracy})
+        if(result.applied&&!quitting){
+          notify('Location ±'+Math.ceil(accuracy)+' m · '+(result.coverage?'Receiver coverage active':'Map centred only. Set receiver in Coverage.'))
+        }
+      }catch{unavailable()}
+    },unavailable,{enableHighAccuracy:true,maximumAge:0,timeout:20000})
+  }catch{unavailable()}
+}
+$('quit').onclick=async()=>{
+  if(quitting)return
+  quitting=true
+  $('quit').disabled=true
+  $('quit').textContent='Stopping…'
+  try{
+    const result=await api('quit')
+    if(!result.stopping)throw Error('Quit failed')
+  }catch{
+    quitting=false
+    $('quit').disabled=false
+    $('quit').textContent='Quit'
+    notify('Could not reach the receiver. Check whether it is still running.')
+    poll()
+    return
+  }
+  document.title='ROYAL ADS-B · Stopped'
+  document.onkeydown=null
+  if(viewer)viewer.useDefaultRenderLoop=false
+  panel('ROYAL ADS-B','<p>Shutdown requested. You can close this tab.</p>')
+  $('closePanel').hidden=true
+  $('panel').oncancel=e=>e.preventDefault()
+}
 async function poll(){
+  if(quitting)return
   try{
     const trackId=selected
     state={...await api('state',{id:trackId}),trackId}
+    if(quitting)return
     render()
+    startupLocation()
     if(!globeOffered&&!state.demo&&localStorage.royalGlobe!=='no')switchGlobe(true)
-  }catch(e){$('signal').textContent='Disconnected · '+e.message;state.rows=[];draw()}
+  }catch(e){if(quitting)return;$('signal').textContent='Disconnected · '+e.message;state.rows=[];draw()}
   setTimeout(poll,1000)
 }
 function panel(title,html){
@@ -88,9 +135,6 @@ $('filter').oninput=render
 for(const id of ['entries','grid'])$(id).onclick=e=>{const row=e.target.closest('[data-id]');if(row)selectAircraft(row.dataset.id)}
 $('tableView').onclick=()=>{inTable=true;render()}
 $('radar').onclick=()=>{inTable=false;render()}
-function consent(){
-  return confirm('Allow HexDB requests for aircraft IDs and callsigns? '+(state.key?'Uses the configured API key.':'Confirm eligible private hobby use under HexDB terms.'))
-}
 function wirePhoto(){
   const img=$('inspect').querySelector('img')
   if(img)img.onclick=()=>panel(call(last),photoHTML)
@@ -138,12 +182,17 @@ async function photo(id,archive=false,automatic=false){
   return photoQueue
 }
 $('settings').onclick=()=>{
-  panel('Receiver', '<p>'+esc(state.status)+' · RTL-SDR / 1090 MHz. History and reception records stay local. Stop the service with Ctrl+C in the launching terminal.</p>'+btn('restart','Restart decoder')+btn('noCenter','Sort by altitude')+
-    (state.demo?'<p>Simulated aircraft. History is in memory. Satellite imagery requires internet.</p>':'<h3>Aircraft data</h3><p>Routes are estimates. A trailing ~ marks an inferred flight number. <a href="https://hexdb.io/terms" target="_blank" rel="noreferrer">HexDB terms</a></p>'+btn('online',state.online?'Disable HexDB':'Enable HexDB')+btn('update','Update offline catalog')+'<h3>Aircraft photos</h3><p>Selected ICAO addresses go to Planespotters. Enabling HexDB also allows fallback photos and details.</p>'+btn('autoPhotos',autoPhotos?'Disable automatic photos':'Enable automatic photos')))
+  panel('Receiver', '<p>'+esc(state.status)+' · RTL-SDR / 1090 MHz. History and reception records stay local. Quit stops this service and any decoder it launched.</p>'+btn('restart','Restart decoder')+btn('noCenter','Sort by altitude')+
+    (state.demo?'<p>Simulated aircraft. History is in memory. Satellite imagery requires internet.</p>':'<h3>Aircraft data</h3><p>HexDB receives aircraft IDs and callsigns for private hobby lookups. Routes are estimates. A trailing ~ marks an inferred flight number. <a href="https://hexdb.io/terms" target="_blank" rel="noreferrer">HexDB terms</a></p>'+btn('online',state.online?'Disable HexDB':'Enable HexDB')+btn('update','Update offline catalog')+'<h3>Aircraft photos</h3><p>Selected ICAO addresses go to Planespotters. Enabling HexDB also allows fallback photos and details.</p>'+btn('autoPhotos',autoPhotos?'Disable automatic photos':'Enable automatic photos')))
   $('restart').onclick=async()=>{await api('restart');$('panel').close()}
   $('noCenter').onclick=()=>center({code:''})
   if(state.demo)return
-  $('online').onclick=async()=>{if(state.online||consent()){await api('online',{enabled:!state.online});$('panel').close()}}
+  $('online').onclick=async()=>{
+    const enabled=!state.online
+    await api('online',{enabled})
+    state.online=enabled
+    $('panel').close()
+  }
   $('update').onclick=async e=>{e.target.disabled=true;e.target.textContent='Downloading…';try{e.target.textContent=(await api('update'))+' records installed'}finally{e.target.disabled=false}}
   $('autoPhotos').onclick=()=>{
     autoPhotos=!autoPhotos

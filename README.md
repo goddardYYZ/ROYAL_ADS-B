@@ -13,17 +13,17 @@ bash install.sh --dependencies
 
 The installer registers **ROYAL ADS-B** in your applications menu and writes a launcher pointing at this checkout. Keep the folder in place. Omit `--dependencies` if Python 3.9+, Pillow and a decoder are already installed. For a zero-install simulation, run `python3 royal.py --demo`. No receiver required.
 
-Demo opens with synthetic Pearson traffic on the offline radar. Click **Satellite** to try the globe. Close the service with **Ctrl+C** in its terminal before starting live mode. Closing the browser alone leaves reception active.
+Demo opens with synthetic Pearson traffic on the offline radar. Click **Satellite** to try the globe. Click **Quit** at the top right to stop the server and its managed decoder. The browser tab can then be closed. External decoder services continue running. Closing the browser alone leaves reception active.
 
-Launch **ROYAL ADS-B** from the menu or run `~/.local/bin/royal-ads-b`. The local page opens at [127.0.0.1:8765](http://127.0.0.1:8765). Live mode offers satellite imagery on first load. Allow the globe prompt to use WebGL, or cancel for offline radar. **Radar** switches back. Use **Satellite** to return.
+Launch **ROYAL ADS-B** from the menu or run `~/.local/bin/royal-ads-b`. The local page opens at [127.0.0.1:8765](http://127.0.0.1:8765). Live mode starts the satellite globe automatically unless you previously chose radar. If the globe fails to load, the app falls back to radar. **Radar** switches back. Use **Satellite** to return.
 
 ## Browser location without a GPS dongle
 
-Click **Use my location** in the top bar or under **Coverage**, then allow the browser’s location request. Check the coordinates and estimated accuracy. **Centre map only** changes the map and distance reference without changing coverage. **Set receiver only** keeps your selected airport. **Set receiver and centre map** does both.
+Live mode automatically requests a one-time browser location. Allow your browser’s permission prompt if shown. The app centres the map and starts fixed-site coverage recording when estimated accuracy is within 100 metres. Rougher estimates only centre the map. If unavailable, the current centre remains unchanged. Use **Use my location** to retry or change the selection. Check the coordinates and estimated accuracy. **Centre map only** changes the map and distance reference without changing coverage. **Set receiver only** keeps your selected airport. **Set receiver and centre map** does both.
 
 Each click requests a fresh, one-time estimate. The browser may use online location services. A desktop estimate can be far from the antenna. Use manual coordinates if necessary. A confirmed receiver location is treated as a fixed site for this session and replaces GPSD tracking. Run the lookup again if you move. Coverage history retains fixed sites locally. Satellite providers can infer the area you view from tile requests.
 
-If blocked, open the local 127.0.0.1 page, allow Location in site permissions and click **Try again**. No browser location is requested at launch.
+If blocked, open the local 127.0.0.1 page, allow Location in site permissions and click **Try again**. Demo skips automatic location and aircraft lookups.
 
 ## Receiver
 
@@ -40,13 +40,13 @@ If blocked, open the local 127.0.0.1 page, allow Location in site permissions an
 - **A** selects an airport by IATA, ICAO or geographic browser. **M** toggles table, **T** list, **L** labels, **V** legend, **P** trail, **H** history. Use arrows to select and Escape to dismiss. **Receiver → Sort by altitude** clears the distance reference. Fresh signals under ten seconds come first.
 - **History** includes first sighting, encounters and UTC day logs. A five-minute gap starts a new encounter. **Collection** groups by type or inferred airline and supports rarity sorting. **Records** includes milestones and session statistics.
 - **Coverage** accepts a confirmed browser estimate, manual coordinates or a local GPSD fix. The radar airport never supplies this location. Sites, exact range records and binned samples stay on disk. Pause to stop coverage collection. Refresh to see new samples.
-- **Receiver → Update offline catalog** downloads the local type and airline index. Enable HexDB separately for estimated routes and metadata. Photos load automatically when you select an aircraft on the map or table, or open an archived profile. This sends the selected ICAO address to Planespotters. **Receiver → Disable automatic photos** saves your preference in this browser. HexDB fallback follows the separate HexDB setting. Demo mode skips photo requests. Click the thumbnail to enlarge. B or F requests a photo. Aircraft and operator data may be incomplete.
+- The live service automatically downloads a missing aircraft catalog in the background. **Receiver → Update offline catalog** refreshes it or retries a failed download. HexDB starts enabled for estimated routes, metadata and fallback photos. Disable it under **Receiver** for the session. Failures leave local tracking available. Photos load automatically when you select an aircraft on the map or table, or open an archived profile. This sends the selected ICAO address to Planespotters. **Receiver → Disable automatic photos** saves your preference in this browser. HexDB fallback follows the separate HexDB setting. Demo mode skips photo requests. Click the thumbnail to enlarge. B or F requests a photo. Aircraft and operator data may be incomplete.
 
 ## Data and privacy
 
 The server listens on IPv4 loopback only. Keep it local. The online globe runs [CesiumJS](https://cesium.com/cesiumjs/) 1.130.0 from jsDelivr in the app page. [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) and [Mapzen Terrain Tiles on AWS](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) receive tile requests revealing the area viewed. Network availability, WebGL, provider access and usage terms apply. Missing terrain tiles fall back to flat elevations. Offline radar requires no tile downloads.
 
-Airport search caches [OurAirports](https://ourairports.com/data/) public-domain data. Optional downloads use [tar1090-db](https://github.com/wiedehopf/tar1090-db) including Mictronics (ODC-BY 1.0) and [OpenFlights](https://openflights.org/data) (ODbL 1.0). Photos use [Planespotters](https://www.planespotters.net/legal/termsofuse) and optionally [HexDB](https://hexdb.io/terms). Photos send the selected ICAO address. Online enrichment sends aircraft identifiers and callsigns. Use eligible private hobby access or an appropriate plan with HEXDB_API_KEY in the environment. Never commit credentials.
+Airport search caches [OurAirports](https://ourairports.com/data/) public-domain data. Catalog downloads use [tar1090-db](https://github.com/wiedehopf/tar1090-db) including Mictronics (ODC-BY 1.0) and [OpenFlights](https://openflights.org/data) (ODbL 1.0). Photos use [Planespotters](https://www.planespotters.net/legal/termsofuse) and, by default, [HexDB](https://hexdb.io/terms). Photos send the selected ICAO address. Online enrichment sends aircraft identifiers and callsigns. Use eligible private hobby access or an appropriate plan with HEXDB_API_KEY in the environment. Never commit credentials.
 
 Receiver modules adapted from [ROYAL-SDR kitty-testing](https://github.com/goddardYYZ/ROYAL-SDR/tree/e9faa2cc07577d4782d881d4515cc492de5b0dc3). This standalone app has its own release and storage paths.
 

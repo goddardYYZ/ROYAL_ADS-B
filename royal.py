@@ -1,7 +1,7 @@
 """ROYAL ADS-B receiver and loopback-only display service."""
 import argparse
 import base64
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -26,8 +26,27 @@ import aircraft_photo as photos
 ROOT = Path(__file__).resolve().parent
 YYZ = (43.6777, -79.6248)
 serial = ThreadPoolExecutor(1)
-network = ThreadPoolExecutor(1)
-secondary_worker = ThreadPoolExecutor(1)
+stopping = threading.Event()
+catalog_lock = threading.Lock()
+
+
+class LookupWorker:
+    """Each feed permits one pending read. A slow remote server cannot block Quit."""
+    def submit(self, fn, *args, **kwargs):
+        future = Future()
+
+        def run():
+            try:
+                future.set_result(fn(*args, **kwargs))
+            except Exception as exc:
+                future.set_exception(exc)
+
+        threading.Thread(target=run,daemon=True).start()
+        return future
+
+
+network = LookupWorker()
+secondary_worker = LookupWorker()
 photo_lock = threading.Lock()
 cooldowns = {}
 
@@ -60,7 +79,11 @@ class Receiver:
         self.rows = []
         self.count = 0
         self.status = 'Starting'
-        self.online = False
+        self.online = not self.demo
+        self.auto_location = not self.demo
+        self.catalog_status = ''
+        if self.online:
+            self.data.status = 'HexDB enabled'
         self.pending = None
         self.process = None
         self.directory = Path(directory)
@@ -141,6 +164,9 @@ class Receiver:
 
     def enrich(self):
         if self.pending and self.pending.done():
+            if not self.online:
+                self.pending = None
+                return
             try:
                 self.data.store(*self.request, self.pending.result())
                 self.data.status = 'HexDB active'
@@ -161,10 +187,24 @@ class Receiver:
         elif action == 'online':
             self.online = bool(q['enabled']) and not self.demo
             self.data.status = 'HexDB enabled' if self.online else 'Online lookups off'
+        elif action == 'startup-location':
+            if not self.auto_location:
+                return dict(applied=False)
+            point = radar.position(*q['point'])
+            accuracy = history.number(q.get('accuracy'))
+            if accuracy is None or accuracy < 0:
+                raise ValueError('Invalid accuracy')
+            self.auto_location = False
+            self.center, self.code = point, 'My location'
+            if accuracy <= 100:
+                self.ob.manual(*point)
+            return dict(applied=True, coverage=accuracy <= 100)
         elif action == 'center':
+            self.auto_location = False
             self.code = q['code']
             self.center = radar.position(*q['point']) if self.code else None
         elif action == 'location':
+            self.auto_location = False
             if q['source']=='gps':
                 self.ob.start_gps()
             elif q['source']=='manual':
@@ -201,6 +241,7 @@ class Receiver:
                     a.pop('bearing',None)
             return dict(rows=rows,status=self.status,demo=self.demo,center=self.center,code=self.code,
                         messages=self.count,network=self.remote.status,points=trail.points(q.get('id','')),online=self.online,
+                        autoLocation=self.auto_location,catalog=self.catalog_status,
                         lookup=self.data.status,key=bool(os.getenv('HEXDB_API_KEY')))
         return {}
 
@@ -222,6 +263,23 @@ def profile(q):
         return dict(photo=photo,status=status,meta=meta)
 
 
+def update_catalog():
+    if not catalog_lock.acquire(blocking=False):
+        raise ValueError('Catalog download already running')
+    try:
+        receiver.catalog_status = 'Downloading catalog'
+        n = info.build_database()
+        if not stopping.is_set():
+            serial.submit(receiver.query,'catalog',{}).result()
+        receiver.catalog_status = ''
+        return n
+    except Exception:
+        receiver.catalog_status = 'Catalog unavailable · retry in Receiver'
+        raise
+    finally:
+        catalog_lock.release()
+
+
 def api(action,q):
     if action in ('airport','geo'):
         airports,labels = airband.demo_airports() if receiver.demo else airband.load_directory(include_airports=True,include_geography=True)[2:]
@@ -234,9 +292,7 @@ def api(action,q):
             raise ValueError('Network disabled in demo')
         if action=='profile':
             return profile(q)
-        n = info.build_database()
-        serial.submit(receiver.query,'catalog',{}).result()
-        return n
+        return update_catalog()
     return serial.submit(receiver.query,action,q).result()
 
 
@@ -265,7 +321,14 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers['Content-Length'])
             if not 0<size<8192:
                 raise ValueError('Invalid request')
-            result = api(self.path[1:],json.loads(self.rfile.read(size)))
+            payload = json.loads(self.rfile.read(size))
+            if self.path == '/quit':
+                try:
+                    self.reply(b'{"stopping":true}','application/json')
+                finally:
+                    stopping.set()
+                return
+            result = api(self.path[1:],payload)
             body = json.dumps(result,allow_nan=False)
         except Exception as exc:
             body = json.dumps(dict(errorMessage=str(exc)))
@@ -289,16 +352,22 @@ if __name__=='__main__':
     with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(('127.0.0.1',args.port),Handler) as server:
         host = '127.0.0.1:'+str(server.server_port)
         receiver = Receiver(args,directory)
+        if not receiver.demo and not info.DB.is_file():
+            network.submit(update_catalog)
         threading.Thread(target=server.serve_forever,daemon=True).start()
         print('http://'+host,flush=True)
         if not args.no_browser:
             webbrowser.open('http://'+host)
         try:
-            while True:
+            while not stopping.is_set():
                 serial.submit(receiver.tick).result()
-                time.sleep(1)
+                stopping.wait(1)
         except KeyboardInterrupt:
             pass
         finally:
-            receiver.stop()
+            stopping.set()
             server.shutdown()
+            serial.submit(receiver.stop).result()
+            serial.submit(receiver.data.local.close).result()
+            serial.submit(receiver.archive.close).result()
+            serial.shutdown()

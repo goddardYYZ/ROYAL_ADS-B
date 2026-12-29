@@ -23,6 +23,9 @@ class Tests(unittest.TestCase):
         env = patch.dict(os.environ,XDG_DATA_HOME=directory.name)
         env.start()
         self.addCleanup(env.stop)
+        mock = patch.object(royal.info,'api_lookup',return_value={})
+        mock.start()
+        self.addCleanup(mock.stop)
         self.r = royal.Receiver(self.args,self.folder)
         self.addCleanup(self.r.archive.close)
 
@@ -73,6 +76,60 @@ class Tests(unittest.TestCase):
         self.r.remote.stamp-=90
         self.assertEqual(len(self.r.query('state',{})['rows']),20)
 
+    def test_defaults_and_accurate_fix(self):
+        self.assertTrue(self.r.online)
+        fix=dict(point=[43.7,-79.5],accuracy=25)
+        self.assertTrue(self.r.query('startup-location',fix)['coverage'])
+        self.assertEqual(self.r.center,tuple(fix['point']))
+        self.assertEqual(self.r.ob.location.lat,43.7)
+        self.r.query('online',{'enabled':False})
+        self.assertFalse(self.r.online)
+
+    def test_coarse_fix_and_late_fix(self):
+        fix=dict(point=[44,-79],accuracy=1200)
+        self.assertFalse(self.r.query('startup-location',fix)['coverage'])
+        self.assertIsNone(self.r.ob.location)
+        self.assertEqual(self.r.center,(44,-79))
+        self.r.query('center',dict(code='YYZ',point=royal.YYZ))
+        self.assertFalse(self.r.query('startup-location',fix)['applied'])
+        self.assertEqual(self.r.center,royal.YYZ)
+
+    def test_quit_ends_real_service_and_managed_decoder(self):
+        import subprocess
+        import sys
+        import select
+        cache=self.folder/'royal-ads-b'/'aircraft'
+        cache.mkdir(parents=True)
+        (cache/'aircraft.sqlite3').touch()
+        decoder=self.folder/'dump1090-mutability'
+        pid=self.folder/'pid'
+        decoder.write_text('#!/bin/sh\necho $$ > "$HOME/pid"\nexec /bin/sleep 30\n')
+        decoder.chmod(0o755)
+        env=dict(os.environ,HOME=str(self.folder),PATH=str(self.folder),
+                 XDG_CACHE_HOME=str(self.folder),ROYAL_NETWORK_FEED='')
+        proc=subprocess.Popen([sys.executable,str(royal.ROOT/'royal.py'),'--no-browser','--port','0'],
+                              stdout=subprocess.PIPE,text=True,env=env)
+        try:
+            self.assertTrue(select.select([proc.stdout],[],[],5)[0])
+            origin=proc.stdout.readline().strip()
+            with self.assertRaises(HTTPError) as error:
+                urlopen(origin+'/quit',b'{}',timeout=3)
+            self.assertEqual(error.exception.code,403)
+            req=Request(origin+'/quit',b'{}',{'X-Royal':'1','Origin':origin})
+            with urlopen(req,timeout=3) as response:
+                self.assertTrue(json.load(response)['stopping'])
+            self.assertEqual(proc.wait(timeout=5),0)
+            if pid.exists():
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid.read_text()),0)
+            else:
+                self.skipTest('An external decoder is already running')
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+
     def test_demo_http(self):
         self.args.demo=True
         royal.receiver=royal.Receiver(self.args,self.folder)
@@ -87,6 +144,8 @@ class Tests(unittest.TestCase):
                     req=Request(origin+'/'+endpoint,json.dumps(data).encode(),{'Origin':origin,'X-Royal':'1'})
                     with urlopen(req) as f:
                         return json.load(f)
+                self.assertFalse(post('state')['online'])
+                self.assertFalse(post('state')['autoLocation'])
                 self.assertEqual(len(post('state')['rows']),18)
                 self.assertEqual(post('airport',code='YYZ')['code'],'YYZ')
                 self.assertTrue(post('geo',path=[]))

@@ -1,5 +1,5 @@
 'use strict'
-// Load only after opting into the online globe. Radar remains usable without WebGL.
+// Load automatically in live mode. Radar remains usable without WebGL.
 let viewer,loading=false,lastCentre='',lastFollow='',globeOffered=false
 const cesiumRoot='https://cdn.jsdelivr.net/npm/cesium@1.130.0/Build/Cesium/'
 function loadCesium(){
@@ -54,23 +54,32 @@ function terrain(C){
   return new C.CustomHeightmapTerrainProvider({width:65,height:65,callback:heights,
     tilingScheme:new C.WebMercatorTilingScheme(),credit:new C.Credit('Terrain © Mapzen / AWS Open Data')})
 }
-async function switchGlobe(on){
+async function switchGlobe(on,remember=true){
   if(loading)return
   globeOffered=true
-  if(on&&!viewer&&!confirm('Load the online 3D globe? This runs CesiumJS from jsDelivr and requests the viewed area from Esri and AWS. Cancel for local radar.'))return
   loading=true
   try{
     if(on&&!viewer){
       $('basemap').textContent='Loading…'
-      await loadCesium()
+      await Promise.race([loadCesium(),new Promise((_,reject)=>
+        setTimeout(()=>reject(Error('Globe timed out. Using radar.')),15000))])
       const C=Cesium
       $('earth').hidden=false
       const imagery=new C.UrlTemplateImageryProvider({
         url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         maximumLevel:18,credit:new C.Credit('Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community',true)
       })
-      let warned=false
-      imagery.errorEvent.addEventListener(()=>{if(!warned)notify('Satellite tile unavailable. Radar remains available.');warned=true})
+      let failures=[]
+      imagery.errorEvent.addEventListener(()=>{
+        const now=Date.now()
+        failures=failures.filter(t=>now-t<5000)
+        failures.push(now)
+        if(failures.length>=8 && tilesOn){
+          failures=[]
+          notify('Satellite imagery unavailable. Switching to radar.')
+          switchGlobe(false,false)
+        }
+      })
       viewer=new C.Viewer('earth',{baseLayer:new C.ImageryLayer(imagery),terrainProvider:terrain(C),
         baseLayerPicker:false,animation:false,timeline:false,geocoder:false,homeButton:false,sceneModePicker:false,
         navigationHelpButton:false,fullscreenButton:false,infoBox:false,selectionIndicator:false,requestRenderMode:true,
@@ -83,7 +92,7 @@ async function switchGlobe(on){
       },C.ScreenSpaceEventType.LEFT_CLICK)
     }
     tilesOn=on;lastCentre=''
-    localStorage.royalGlobe=on?'yes':'no'
+    if(remember)localStorage.royalGlobe=on?'yes':'no'
   }catch(e){tilesOn=false;notify(e.message)}
   finally{
     loading=false
