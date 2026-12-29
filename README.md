@@ -17,6 +17,14 @@ Demo opens with synthetic Pearson traffic on the offline radar. Click **Satellit
 
 Launch **ROYAL ADS-B** from the menu or run `~/.local/bin/royal-ads-b`. The local page opens at [127.0.0.1:8765](http://127.0.0.1:8765). Live mode offers satellite imagery on first load. Allow the globe prompt to use WebGL, or cancel for offline radar. **Radar** switches back. Use **Satellite** to return.
 
+## Browser location without a GPS dongle
+
+Click **Use my location** in the top bar or under **Coverage**, then allow the browser’s location request. Check the coordinates and estimated accuracy. **Centre map only** changes the map and distance reference without changing coverage. **Set receiver only** keeps your selected airport. **Set receiver and centre map** does both.
+
+Each click requests a fresh, one-time estimate. The browser may use online location services. A desktop estimate can be far from the antenna. Use manual coordinates if necessary. A confirmed receiver location is treated as a fixed site for this session and replaces GPSD tracking. Run the lookup again if you move. Coverage history retains fixed sites locally. Satellite providers can infer the area you view from tile requests.
+
+If blocked, open the local 127.0.0.1 page, allow Location in site permissions and click **Try again**. No browser location is requested at launch.
+
 ## Receiver
 
 - The app checks active aircraft.json files in /run for readsb, dump1090-fa, dump1090-mutability and dump1090. Otherwise it tries to start an installed decoder. Close other programs using the same dongle first. Restart only stops a decoder started by this app.
@@ -31,7 +39,7 @@ Launch **ROYAL ADS-B** from the menu or run `~/.local/bin/royal-ads-b`. The loca
 - Offline radar uses a perspective grid, exaggerated heights and a schematic Toronto shoreline. Drag to orbit, wheel to zoom, or switch to north-up 2D. Aircraft outside the radius or without fresh coordinates remain in the list. Selected trails retain up to ten minutes in memory and break on long gaps or implausible jumps.
 - **A** selects an airport by IATA, ICAO or geographic browser. **M** toggles table, **T** list, **L** labels, **V** legend, **P** trail, **H** history. Use arrows to select and Escape to dismiss. **Receiver → Sort by altitude** clears the distance reference. Fresh signals under ten seconds come first.
 - **History** includes first sighting, encounters and UTC day logs. A five-minute gap starts a new encounter. **Collection** groups by type or inferred airline and supports rarity sorting. **Records** includes milestones and session statistics.
-- **Coverage** needs your actual receiver coordinates or a local GPSD fix. The radar airport never supplies this location. Sites, exact range records and binned samples stay on disk. Pause to stop coverage collection. Refresh to see new samples.
+- **Coverage** accepts a confirmed browser estimate, manual coordinates or a local GPSD fix. The radar airport never supplies this location. Sites, exact range records and binned samples stay on disk. Pause to stop coverage collection. Refresh to see new samples.
 - **Receiver → Update offline catalog** downloads the local type and airline index. Enable HexDB separately for estimated routes and metadata. **Photo** fetches the selected aircraft on demand. Click the thumbnail to enlarge. B or F requests a photo. Aircraft and operator data may be incomplete.
 
 ## Data and privacy

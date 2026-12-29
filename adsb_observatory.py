@@ -302,7 +302,7 @@ class ObservatoryPage:
         now=time.time() if now is None else now
         self.clear_location()
         self.source='manual'; self.location=ReceiverLocation('manual',lat,lon,now)
-        self.follow_site=True; self.status='Manual receiver coordinates set for this listening session.'
+        self.follow_site=True; self.status='Fixed receiver coordinates set for this listening session.'
 
     def start_gps(self):
         self.clear_location()

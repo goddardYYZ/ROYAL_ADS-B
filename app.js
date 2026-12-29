@@ -127,6 +127,61 @@ async function center(q){
   await api('center',q);follow=false;inTable=false;$('panel').close()
   state=await api('state');render()
 }
+// One browser fix per click. Keep the result in this dialog until confirmed.
+function locate(){
+  panel('Use my location',
+    '<p id="fixStatus" role="status">Waiting for your browser to share a location…</p>'+
+    '<div id="fixActions"></div>'+btn('retryFix','Try again'))
+  const status=$('fixStatus'), actions=$('fixActions'), retry=$('retryFix')
+  const current=()=>$('panel').open && $('fixStatus')===status
+  retry.onclick=locate
+  retry.hidden=true
+  function fail(error){
+    if(!current())return
+    retry.hidden=false
+    status.textContent=({
+      1:'Location access is blocked. Allow location for this site in your browser’s site permissions, then try again.',
+      2:'Your browser could not estimate your position. Check system location services or enter coordinates in Coverage.',
+      3:'The location request timed out. Try again or enter coordinates in Coverage.'
+    })[error.code]||'Location is unavailable. Open the app at its local 127.0.0.1 address in a browser with location support.'
+  }
+  function show({coords}){
+    if(!current())return
+    const {latitude,longitude,accuracy}=coords
+    if(![latitude,longitude,accuracy].every(Number.isFinite)||Math.abs(latitude)>90||Math.abs(longitude)>180||accuracy<0){
+      fail({code:2});return
+    }
+    const point=[latitude,longitude]
+    const estimate=accuracy>=1000?(accuracy/1000).toFixed(1)+' km':Math.ceil(accuracy)+' m'
+    status.textContent=point.map(n=>n.toFixed(5)).join(', ')+' · Estimated accuracy ±'+estimate
+    retry.hidden=false
+    actions.innerHTML=(accuracy>100?'<p><strong>Approximate location.</strong> A rough estimate can distort reception records. Check the map before setting the receiver.</p>':'')+
+      '<p>Centre the map and measure aircraft distances from here. Online imagery providers can see the area you view.</p>'+
+      btn('fixMap','Centre map only')+
+      '<p>Only set the receiver if your antenna is here. This saves a fixed site in local coverage history and replaces any active GPSD tracking. Run this again if you move.</p>'+
+      btn('fixReceiver','Set receiver only')+btn('fixBoth','Set receiver and centre map')
+    async function apply(map,receiver){
+      if(!current())return
+      for(const button of actions.querySelectorAll('button'))button.disabled=true
+      try{
+        if(receiver)await api('location',{source:'manual',point})
+        if(map)await center({code:'My location',point})
+        else if(current())await coverage()
+      }finally{
+        for(const button of actions.querySelectorAll('button'))button.disabled=false
+      }
+    }
+    $('fixMap').onclick=()=>apply(true,false)
+    $('fixReceiver').onclick=()=>apply(false,true)
+    $('fixBoth').onclick=()=>apply(true,true)
+  }
+  try{
+    if(!navigator.geolocation)return fail({})
+    navigator.geolocation.getCurrentPosition(show,fail,{enableHighAccuracy:true,maximumAge:0,timeout:20000})
+  }catch(error){fail(error)}
+}
+$('locate').onclick=locate
+
 async function geography(path=[]){
   panel('Browse airports','Loading directory…')
   const choices=await api('geo',{path})
@@ -199,7 +254,8 @@ $('records').onclick=async()=>{
 }
 async function coverage(site){
   const r=await api('coverage',{site})
-  panel('Receiver coverage','<p>'+esc(r.error||r.status)+' Coordinates are stored locally for range measurements.</p>'+btn('manual','Set coordinates')+btn('gps','GPSD')+btn('pause','Pause')+btn('refresh','Refresh')+'<p></p><select id="sites">'+r.sites.map(s=>'<option value="'+s.id+'" '+(s.id===r.site?'selected':'')+'>'+esc(s.source+' · '+s.lat+', '+s.lon+' · '+fmt(s.max_range)+' km')+'</option>').join('')+'</select><canvas width="460" height="460" id="polar" style="display:block;max-width:100%;margin:auto"></canvas><small>15° sectors · 10 km rings · Brighter cells indicate more samples</small>'+fields(r.diagnostics))
+  panel('Receiver coverage','<p>'+esc(r.error||r.status)+' Coordinates are stored locally for range measurements.</p>'+btn('locateSite','Use my location')+btn('manual','Set coordinates')+btn('gps','GPSD')+btn('pause','Pause')+btn('refresh','Refresh')+'<p></p><select id="sites">'+r.sites.map(s=>'<option value="'+s.id+'" '+(s.id===r.site?'selected':'')+'>'+esc((s.source==='manual'?'Fixed':s.source)+' · '+s.lat+', '+s.lon+' · '+fmt(s.max_range)+' km')+'</option>').join('')+'</select><canvas width="460" height="460" id="polar" style="display:block;max-width:100%;margin:auto"></canvas><small>15° sectors · 10 km rings · Brighter cells indicate more samples</small>'+fields(r.diagnostics))
+  $('locateSite').onclick=locate
   $('sites').onchange=e=>coverage(+e.target.value)
   $('refresh').onclick=()=>coverage(r.site)
   for(const source of ['manual','gps','pause'])$(source).onclick=async()=>{
