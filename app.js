@@ -6,7 +6,7 @@ const btn=(id,text)=>'<button id="'+id+'">'+esc(text)+'</button>'
 const fields=o=>'<dl>'+Object.entries(o).map(([k,v])=>'<dt>'+esc(k.replaceAll('_',' '))+'</dt><dd>'+esc(v==null?'—':typeof v==='number'&&v>1e9?date(v):v)+'</dd>').join('')+'</dl>'
 const table=(heads,rows)=>'<table><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'
 const tr=(id,cells)=>'<tr data-id="'+esc(id)+'" class="'+(id===selected?'on':'')+'">'+cells.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>'
-let last,photoId='',photoHTML='',inTable=false,toastTimer,search='',offset=0,photoMode='',profileToken=0
+let last,photoHTML='',inTable=false,toastTimer,search='',offset=0,profileToken=0
 function notify(msg){
   $('toast').textContent=msg;$('toast').hidden=false;clearTimeout(toastTimer)
   toastTimer=setTimeout(()=>$('toast').hidden=true,4000)
@@ -27,8 +27,10 @@ function filtered(){
   return state.rows.filter(a=>[a.hex,call(a),...Object.values(a.details)].join(' ').toLowerCase().includes(term))
 }
 function selectAircraft(id){
-  if(id!==selected){follow=false;last=null;photoHTML='';photoId='';profileToken++}
+  const changed=id!==selected
+  if(changed){follow=false;last=null;photoHTML='';profileToken++}
   selected=id;render()
+  if(changed&&id)photo(id,false,true)
   document.querySelector('#entries .on')?.scrollIntoView({block:'nearest'})
 }
 function render(){
@@ -55,7 +57,7 @@ function render(){
   $('inspect').hidden=!last
   if(last){
     const a=last,d=a.details
-    $('inspect').innerHTML='<div class="bar"><h2 style="color:'+colors[a.color]+'">'+esc(call(a))+'</h2>'+btn('dismiss','×')+'</div><small>'+esc(live?(a.network?'NET ':'RX ')+a.hex.toUpperCase()+' · '+(d.airline||'Unknown airline'):'CONTACT LOST · LAST SNAPSHOT')+'</small><p>'+esc(d.model||d.type_code)+' · '+esc(d.registration)+'</p>'+btn('follow',follow?'Stop following':'Follow')+(!state.demo?btn('photo','Photo'):'')+photoHTML+
+    $('inspect').innerHTML='<div class="bar"><h2 style="color:'+colors[a.color]+'">'+esc(call(a))+'</h2>'+btn('dismiss','×')+'</div><small>'+esc(live?(a.network?'NET ':'RX ')+a.hex.toUpperCase()+' · '+(d.airline||'Unknown airline'):'CONTACT LOST · LAST SNAPSHOT')+'</small><p>'+esc(d.model||d.type_code)+' · '+esc(d.registration)+'</p>'+btn('follow',follow?'Stop following':'Follow')+(!state.demo?btn('photo',photoHTML?'Retry photo':'Photo'):'')+photoHTML+
     fields({'Altitude ft':altitude(a),'Speed kt':a.gs??a.speed,'Track °':fmt(a.track),'Vertical ft/min':a.baro_rate??a.geom_rate,'Distance km':fmt(a.distance),'Bearing °':fmt(a.bearing),'Latitude':fmt(a.lat,5),'Longitude':fmt(a.lon,5),'Position age s':fmt(a.seen_pos??a.seen),'Signal dBFS':a.rssi,'Squawk':a.squawk,'First seen':a.first,'Age s':fmt(a.seen)})+'<h3>Identity</h3>'+fields(d)+btn('logs','Encounters')
     $('dismiss').onclick=()=>selectAircraft('')
     $('follow').onclick=()=>{if(!live||!valid(live))return notify('No recent position');follow=!follow;inTable=false;render()}
@@ -93,35 +95,63 @@ function wirePhoto(){
   const img=$('inspect').querySelector('img')
   if(img)img.onclick=()=>panel(call(last),photoHTML)
 }
-async function photo(id,archive=false){
-  if(state.demo)return
-  if(!photoMode){
-    const mode=prompt('Send this ICAO address to Planespotters? Enter PLANES for photos only or BOTH to also query HexDB for details and fallback photos.','PLANES')?.toUpperCase()
-    if(!['PLANES','BOTH'].includes(mode)||mode==='BOTH'&&!consent())return
-    photoMode=mode
-  }
-  const token=++profileToken
+let autoPhotos=localStorage.royalAutoPhotos!=='off'
+let photoQueue=Promise.resolve(),nextPhoto=0
+const photoCache=new Map()
+const waitPhoto=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+
+async function photo(id,archive=false,automatic=false){
+  if(state.demo||!id||(automatic&&!autoPhotos))return
   const target=archive?$('archivePhoto'):null
-  if(target)target.textContent='Loading…'
-  else{photoHTML='<p>Loading…</p>';render()}
-  let html
-  try{
-    const {photo:p,status,meta}=await api('profile',{id,hexdb:photoMode==='BOTH'})
-    html=p?'<img class="photo" src="'+esc(p.src)+'"><a target="_blank" rel="noreferrer" href="'+esc(p.link)+'">'+esc(p.credit)+' / '+esc(p.source)+'</a>':'<p>'+esc(status)+'</p>'
-    if(photoMode==='BOTH')html+='<p>'+esc(meta.status)+'</p>'+fields(meta.details)
-  }catch(e){html='<p>'+esc(e.message)+'</p>'}
-  if(target)target.innerHTML=html
-  else if(selected===id&&token===profileToken){photoId=id;photoHTML=html;render()}
+  const token=archive?null:++profileToken
+  const active=()=>archive
+    ? target && $('panel').open && target===$('archivePhoto')
+    : selected===id && token===profileToken
+  function display(html){
+    if(!active())return
+    if(archive)target.innerHTML=html
+    else{photoHTML=html;render()}
+  }
+  if(!/^[0-9a-f]{6}$/i.test(id))return display('<p>No ICAO photo available.</p>')
+  const key=id.toLowerCase()+'-'+Boolean(state.online)
+  if(automatic&&photoCache.has(key))return display(photoCache.get(key))
+  display('<p>Loading aircraft photo…</p>')
+  if(automatic)await waitPhoto(550)
+  if(!active())return
+  photoQueue=photoQueue.then(async()=>{
+    if(!active())return
+    if(automatic&&photoCache.has(key))return display(photoCache.get(key))
+    if(nextPhoto>Date.now())await waitPhoto(nextPhoto-Date.now())
+    if(!active())return
+    const hexdb=Boolean(state.online)
+    nextPhoto=Date.now()+3150
+    const {photo:p,status,meta}=await api('profile',{id,hexdb})
+    if(!active())return
+    let html=p?'<img class="photo" alt="Aircraft '+esc(id)+'" src="'+esc(p.src)+'"><a target="_blank" rel="noreferrer" href="'+esc(p.link)+'">'+esc(p.credit)+' / '+esc(p.source)+'</a>':'<p>'+esc(status)+'</p>'
+    if(hexdb)html+='<p>'+esc(meta.status)+'</p>'+fields(meta.details)
+    if(p){
+      photoCache.set(id.toLowerCase()+'-'+hexdb,html)
+      if(photoCache.size>24)photoCache.delete(photoCache.keys().next().value)
+    }
+    display(html)
+  }).catch(e=>display('<p>'+esc(e.message)+'</p>'))
+  return photoQueue
 }
 $('settings').onclick=()=>{
   panel('Receiver', '<p>'+esc(state.status)+' · RTL-SDR / 1090 MHz. History and reception records stay local. Stop the service with Ctrl+C in the launching terminal.</p>'+btn('restart','Restart decoder')+btn('noCenter','Sort by altitude')+
-    (state.demo?'<p>Simulated aircraft. History is in memory. Satellite imagery requires internet.</p>':'<h3>Aircraft data</h3><p>Routes are estimates. A trailing ~ marks an inferred flight number. <a href="https://hexdb.io/terms" target="_blank" rel="noreferrer">HexDB terms</a></p>'+btn('online',state.online?'Disable HexDB':'Enable HexDB')+btn('update','Update offline catalog')+btn('forget','Clear photo consent')))
+    (state.demo?'<p>Simulated aircraft. History is in memory. Satellite imagery requires internet.</p>':'<h3>Aircraft data</h3><p>Routes are estimates. A trailing ~ marks an inferred flight number. <a href="https://hexdb.io/terms" target="_blank" rel="noreferrer">HexDB terms</a></p>'+btn('online',state.online?'Disable HexDB':'Enable HexDB')+btn('update','Update offline catalog')+'<h3>Aircraft photos</h3><p>Selected ICAO addresses go to Planespotters. Enabling HexDB also allows fallback photos and details.</p>'+btn('autoPhotos',autoPhotos?'Disable automatic photos':'Enable automatic photos')))
   $('restart').onclick=async()=>{await api('restart');$('panel').close()}
   $('noCenter').onclick=()=>center({code:''})
   if(state.demo)return
   $('online').onclick=async()=>{if(state.online||consent()){await api('online',{enabled:!state.online});$('panel').close()}}
   $('update').onclick=async e=>{e.target.disabled=true;e.target.textContent='Downloading…';try{e.target.textContent=(await api('update'))+' records installed'}finally{e.target.disabled=false}}
-  $('forget').onclick=()=>{photoMode=photoHTML='';profileToken++;$('panel').close();render()}
+  $('autoPhotos').onclick=()=>{
+    autoPhotos=!autoPhotos
+    localStorage.royalAutoPhotos=autoPhotos?'on':'off'
+    profileToken++;photoHTML='';photoCache.clear()
+    $('panel').close();render()
+    if(autoPhotos&&selected)photo(selected,false,true)
+  }
 }
 async function center(q){
   await api('center',q);follow=false;inTable=false;$('panel').close()
@@ -216,7 +246,10 @@ async function detail(id,daily=false,start=0,back=()=>historyPage(offset)){
   if(!a)return notify('No archive record')
   panel('Aircraft '+id+' · UTC',btn('back','Back')+btn('daily',daily?'Encounters':'Daily sightings')+(state.demo?'':btn('profile','Look up profile'))+'<div id="archivePhoto"></div>'+fields(a)+pages(n,i)+table(Object.keys(rows[0]||{}),rows.map(r=>'<tr>'+Object.values(r).map(v=>'<td>'+esc(typeof v==='number'&&v>1e9?date(v):v)+'</td>').join('')+'</tr>')))
   $('back').onclick=back;$('daily').onclick=()=>detail(id,!daily,0,back)
-  if($('profile'))$('profile').onclick=()=>photo(id,true)
+  if($('profile')){
+    $('profile').onclick=()=>photo(id,true)
+    photo(id,true,true)
+  }
   pager(n,i,s=>detail(id,daily,s,back))
 }
 $('historyView').onclick=()=>historyPage()
