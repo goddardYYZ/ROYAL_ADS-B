@@ -77,12 +77,12 @@ function startupLocation(){
   try{
     if(!navigator.geolocation)return unavailable()
     navigator.geolocation.getCurrentPosition(async({coords})=>{
-      if(quitting||!state.autoLocation)return
+      if(quitting||pinDraft||!state.autoLocation)return
       try{
         const {latitude,longitude,accuracy}=coords
         const result=await api('startup-location',{point:[latitude,longitude],accuracy})
         if(result.applied&&!quitting){
-          notify('Location ±'+Math.ceil(accuracy)+' m · '+(result.coverage?'Receiver coverage active':'Map centred only. Set receiver in Coverage.'))
+          notify('Location ±'+Math.ceil(accuracy)+' m · '+(result.coverage?'Receiver coverage active':'Approximate centre. Choose Pin my location to refine it.'))
         }
       }catch{unavailable()}
     },unavailable,{enableHighAccuracy:true,maximumAge:0,timeout:20000})
@@ -236,7 +236,7 @@ function locate(){
     retry.hidden=false
     actions.innerHTML=(accuracy>100?'<p><strong>Approximate location.</strong> A rough estimate can distort reception records. Check the map before setting the receiver.</p>':'')+
       '<p>Centre the map and measure aircraft distances from here. Online imagery providers can see the area you view.</p>'+
-      btn('fixMap','Centre map only')+
+      btn('fixPin','Refine on satellite map')+btn('fixMap','Centre map only')+
       '<p>Only set the receiver if your antenna is here. This saves a fixed site in local coverage history and replaces any active GPSD tracking. Run this again if you move.</p>'+
       btn('fixReceiver','Set receiver only')+btn('fixBoth','Set receiver and centre map')
     async function apply(map,receiver){
@@ -250,6 +250,7 @@ function locate(){
         for(const button of actions.querySelectorAll('button'))button.disabled=false
       }
     }
+    $('fixPin').onclick=()=>startPin(point,accuracy)
     $('fixMap').onclick=()=>apply(true,false)
     $('fixReceiver').onclick=()=>apply(false,true)
     $('fixBoth').onclick=()=>apply(true,true)
@@ -336,7 +337,8 @@ $('records').onclick=async()=>{
 }
 async function coverage(site){
   const r=await api('coverage',{site})
-  panel('Receiver coverage','<p>'+esc(r.error||r.status)+' Coordinates are stored locally for range measurements.</p>'+btn('locateSite','Use my location')+btn('manual','Set coordinates')+btn('gps','GPSD')+btn('pause','Pause')+btn('refresh','Refresh')+'<p></p><select id="sites">'+r.sites.map(s=>'<option value="'+s.id+'" '+(s.id===r.site?'selected':'')+'>'+esc((s.source==='manual'?'Fixed':s.source)+' · '+s.lat+', '+s.lon+' · '+fmt(s.max_range)+' km')+'</option>').join('')+'</select><canvas width="460" height="460" id="polar" style="display:block;max-width:100%;margin:auto"></canvas><small>15° sectors · 10 km rings · Brighter cells indicate more samples</small>'+fields(r.diagnostics))
+  panel('Receiver coverage','<p>'+esc(r.error||r.status)+' Coordinates are stored locally for range measurements.</p>'+btn('locateSite','Use my location')+btn('pinSite','Pin my location')+btn('manual','Set coordinates')+btn('gps','GPSD')+btn('pause','Pause')+btn('refresh','Refresh')+'<p></p><select id="sites">'+r.sites.map(s=>'<option value="'+s.id+'" '+(s.id===r.site?'selected':'')+'>'+esc((s.source==='manual'?'Fixed':s.source)+' · '+s.lat+', '+s.lon+' · '+fmt(s.max_range)+' km')+'</option>').join('')+'</select><canvas width="460" height="460" id="polar" style="display:block;max-width:100%;margin:auto"></canvas><small>15° sectors · 10 km rings · Brighter cells indicate more samples</small>'+fields(r.diagnostics))
+  $('pinSite').onclick=()=>startPin()
   $('locateSite').onclick=locate
   $('sites').onchange=e=>coverage(+e.target.value)
   $('refresh').onclick=()=>coverage(r.site)
@@ -362,6 +364,10 @@ async function coverage(site){
 }
 $('coverage').onclick=()=>coverage()
 document.onkeydown=e=>{
+  if(pinDraft){
+    if(e.key==='Escape')finishPin()
+    return
+  }
   if($('panel').open||e.target.tagName==='INPUT'||e.ctrlKey||e.altKey||e.metaKey)return
   const id={l:'labels',p:'trail',t:'toggleList',v:'legendBtn',h:'historyView',a:'airport',m:inTable?'radar':'tableView',b:'photo',f:'photo','+':'plus','-':'minus'}[e.key.toLowerCase()]
   if(id)$(id)?.click()

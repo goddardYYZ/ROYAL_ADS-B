@@ -25,6 +25,12 @@ Each click requests a fresh, one-time estimate. The browser may use online locat
 
 If blocked, open the local 127.0.0.1 page, allow Location in site permissions and click **Try again**. Demo skips automatic location and aircraft lookups.
 
+### Refine a location on satellite imagery
+
+Choose **Pin my location** in the top bar or Coverage, or choose **Refine on satellite map** after **Use my location**. The satellite picker opens over the current receiver or map centre. The cyan dot marks the starting point. Pan and zoom to your antenna, then click or tap the ground to place a gold marker. Click again to move it.
+
+**Use this spot** sets the fixed receiver position and map centre for this session, replacing GPSD tracking. Future coverage samples and aircraft distances use the new point. Existing records stay unchanged. **Cancel** or **Esc** discards the draft. The picker requires satellite access and WebGL. Manual coordinates remain available under Coverage.
+
 ## Receiver
 
 - The app checks active aircraft.json files in /run for readsb, dump1090-fa, dump1090-mutability and dump1090. Otherwise it tries to start an installed decoder. Close other programs using the same dongle first. Restart only stops a decoder started by this app.

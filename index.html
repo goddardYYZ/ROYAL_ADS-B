@@ -9,12 +9,16 @@
   <nav><button id="radar" class="on">Airspace</button><button id="tableView">Table</button><button id="historyView">History</button><button id="collection">Collection</button><button id="coverage">Coverage</button><button id="records">Records</button></nav>
   <span id="clock"></span><button id="settings">Receiver</button><button id="quit" title="Stop ROYAL ADS-B and its decoder">Quit</button>
 </header>
-<div id="strip"><span id="signal"></span><span id="totals"></span><span id="message"></span><button id="airport">◎ YYZ</button><button id="locate">Use my location</button></div>
+<div id="strip"><span id="signal"></span><span id="totals"></span><span id="message"></span><button id="airport">◎ YYZ</button><button id="locate">Use my location</button><button id="pin">Pin my location</button></div>
 <main>
   <aside id="list"><div class="bar"><strong>Tracked aircraft</strong><small id="count"></small></div>
   <input id="filter" placeholder="Search flight, type, airline…" aria-label="Filter aircraft"><div id="entries"></div></aside>
   <section id="view">
     <div id="earth" hidden></div><canvas id="scope"></canvas>
+    <div id="pinBar" hidden>
+      <div><strong>Pin receiver and centre map</strong><small id="pinCoords" aria-live="polite"></small></div>
+      <button id="savePin" disabled>Use this spot</button><button id="cancelPin">Cancel</button>
+    </div>
     <div id="tools"><button id="toggleList" title="Aircraft list (T)">☰</button><button id="tilt">3D</button><button id="labels">Labels</button><button id="trail">Trail</button><button id="legendBtn">Legend</button><button id="basemap">Satellite</button><button id="reset">Reset</button></div>
     <div id="scale"><button id="plus">+</button><span id="range"></span><button id="minus">−</button></div>
     <div id="legend"></div><div id="hint">Drag to orbit · Wheel to zoom · Click an aircraft</div>

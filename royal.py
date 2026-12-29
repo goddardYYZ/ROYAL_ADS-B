@@ -75,6 +75,7 @@ class Receiver:
         self.data = info.Enrichment(info.LocalDatabase(Path(directory)/'empty') if self.demo else None)
         self.trail = radar.TrailHistory()
         self.center = YYZ
+        self.centre_accuracy = None
         self.code = 'YYZ'
         self.rows = []
         self.count = 0
@@ -196,10 +197,20 @@ class Receiver:
                 raise ValueError('Invalid accuracy')
             self.auto_location = False
             self.center, self.code = point, 'My location'
+            self.centre_accuracy = accuracy
             if accuracy <= 100:
                 self.ob.manual(*point)
             return dict(applied=True, coverage=accuracy <= 100)
+        elif action == 'pin-location':
+            point = radar.position(*q['point'])
+            self.ob.manual(*point)
+            self.auto_location = False
+            self.center, self.code = point, 'My location'
+            self.centre_accuracy = None
+            return dict(center=point,code=self.code,receiverPoint=point,
+                        centreAccuracy=None,autoLocation=False)
         elif action == 'center':
+            self.centre_accuracy = None
             self.auto_location = False
             self.code = q['code']
             self.center = radar.position(*q['point']) if self.code else None
@@ -239,7 +250,10 @@ class Receiver:
                     a['bearing'] = radar.relative(self.center,(a['lat'],a['lon']))[1]
                 else:
                     a.pop('bearing',None)
-            return dict(rows=rows,status=self.status,demo=self.demo,center=self.center,code=self.code,
+            fix = self.ob.location
+            receiver_point = (fix.lat,fix.lon) if fix and fix.usable(time.time()) else None
+            return dict(receiverPoint=receiver_point,centreAccuracy=self.centre_accuracy,
+                        rows=rows,status=self.status,demo=self.demo,center=self.center,code=self.code,
                         messages=self.count,network=self.remote.status,points=trail.points(q.get('id','')),online=self.online,
                         autoLocation=self.auto_location,catalog=self.catalog_status,
                         lookup=self.data.status,key=bool(os.getenv('HEXDB_API_KEY')))

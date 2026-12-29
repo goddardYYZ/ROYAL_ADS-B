@@ -130,6 +130,21 @@ class Tests(unittest.TestCase):
                 proc.wait()
             proc.stdout.close()
 
+    def test_pin_refines_rough_location(self):
+        self.r.query('startup-location',dict(point=[44,-79],accuracy=3000))
+        self.assertIsNone(self.r.ob.location)
+        point=[43.672345,-79.614567]
+        self.r.query('pin-location',dict(point=point))
+        state=self.r.query('state',{})
+        self.assertEqual(tuple(point),state['receiverPoint'])
+        self.assertEqual(state['receiverPoint'],state['center'])
+        self.assertIsNone(state['centreAccuracy'])
+        self.assertFalse(state['autoLocation'])
+        with self.assertRaises(ValueError):
+            self.r.query('pin-location',dict(point=[91,0]))
+        self.assertEqual(self.r.center,tuple(point))
+        self.assertEqual(self.r.ob.location.lat,point[0])
+
     def test_demo_http(self):
         self.args.demo=True
         royal.receiver=royal.Receiver(self.args,self.folder)

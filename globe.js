@@ -56,6 +56,10 @@ function terrain(C){
 }
 async function switchGlobe(on,remember=true){
   if(loading)return
+  if(!on&&pinDraft){
+    if(pinDraft.saving)return
+    finishPin()
+  }
   globeOffered=true
   loading=true
   try{
@@ -87,6 +91,7 @@ async function switchGlobe(on,remember=true){
       viewer.scene.globe.maximumScreenSpaceError=2.5
       viewer.scene.screenSpaceCameraController.minimumZoomDistance=150
       viewer.screenSpaceEventHandler.setInputAction(e=>{
+        if(pinDraft)return placePin(e.position)
         const entity=viewer.scene.pick(e.position)?.id
         selectAircraft(entity?.id?.startsWith('air:')?entity.id.slice(4):'')
       },C.ScreenSpaceEventType.LEFT_CLICK)
@@ -105,6 +110,7 @@ async function switchGlobe(on,remember=true){
 function drawGlobe(){
   if(!viewer||inTable)return
   viewer.resize()
+  if(pinDraft)return
   const C=Cesium,cart=C.Cartesian3.fromDegrees
   const centre=state.center||[43.6777,-79.6248],key=centre.join(',')
   if(key!==lastCentre){
@@ -164,3 +170,93 @@ function airIcon(dot){
   }
   return icons[i]
 }
+
+// A draft stays in the browser. Only confirmation changes the receiver.
+let pinDraft=null
+async function startPin(point=state.receiverPoint||state.center,accuracy=state.centreAccuracy){
+  if(pinDraft||quitting)return
+  if(loading)return notify('Satellite map is still loading. Try again in a moment.')
+  $('panel').close()
+  const previousTable=inTable
+  inTable=false
+  render()
+  if(!tilesOn)await switchGlobe(true)
+  if(!tilesOn||!viewer||quitting){
+    inTable=previousTable
+    render()
+    return notify('Satellite view unavailable. Use Coverage to enter coordinates.')
+  }
+  const C=Cesium
+  const origin=point||[43.6777,-79.6248]
+  pinDraft={origin,point:null,saving:false,previousTable,previousFollow:follow}
+  follow=false
+  viewer.trackedEntity=undefined
+  lastFollow=''
+  viewer.entities.removeAll()
+  document.body.classList.add('pinning')
+  $('pinBar').hidden=false
+  $('savePin').disabled=true
+  $('pinCoords').textContent='Click the satellite image at your antenna. Click again to adjust.'
+  viewer.resize()
+  const [lat,lon]=origin
+  const ground=viewer.scene.globe.getHeight(C.Cartographic.fromDegrees(lon,lat))||0
+  const range=Math.min(160000,Math.max(1800,(accuracy||0)*3))
+  viewer.camera.lookAt(C.Cartesian3.fromDegrees(lon,lat,ground),new C.HeadingPitchRange(0,-Math.PI/2,range))
+  viewer.camera.lookAtTransform(C.Matrix4.IDENTITY)
+  viewer.entities.add({id:'start',position:C.Cartesian3.fromDegrees(lon,lat),
+    point:{pixelSize:12,color:C.Color.CYAN,outlineColor:C.Color.BLACK,outlineWidth:2,
+      heightReference:C.HeightReference.CLAMP_TO_GROUND,disableDepthTestDistance:Infinity}})
+  viewer.scene.requestRender()
+}
+function placePin(pixel){
+  if(!pinDraft||pinDraft.saving)return
+  const ray=viewer.camera.getPickRay(pixel)
+  const hit=ray&&viewer.scene.globe.pick(ray,viewer.scene)
+  if(!hit)return notify('Click on visible ground once the terrain has loaded.')
+  const C=Cesium
+  const pos=C.Cartographic.fromCartesian(hit)
+  if(!pos)return
+  const lat=C.Math.toDegrees(pos.latitude),lon=C.Math.toDegrees(pos.longitude)
+  pinDraft.point=[lat,lon]
+  viewer.entities.removeById('draft')
+  viewer.entities.add({id:'draft',position:C.Cartesian3.fromDegrees(lon,lat),
+    point:{pixelSize:13,color:C.Color.GOLD,outlineColor:C.Color.BLACK,outlineWidth:3,
+      heightReference:C.HeightReference.CLAMP_TO_GROUND,disableDepthTestDistance:Infinity},
+    label:{text:'Antenna',font:'bold 14px monospace',fillColor:C.Color.GOLD,showBackground:true,
+      pixelOffset:new C.Cartesian2(0,-27),heightReference:C.HeightReference.CLAMP_TO_GROUND,
+      disableDepthTestDistance:Infinity}})
+  $('pinCoords').textContent=lat.toFixed(6)+', '+lon.toFixed(6)+' · Click again to adjust.'
+  $('savePin').disabled=false
+  viewer.scene.requestRender()
+}
+function finishPin(saved=false){
+  if(!pinDraft||(!saved&&pinDraft.saving))return
+  const draft=pinDraft
+  pinDraft=null
+  viewer.entities.removeById('start')
+  viewer.entities.removeById('draft')
+  $('pinBar').hidden=true
+  document.body.classList.remove('pinning')
+  if(!saved){follow=draft.previousFollow;inTable=draft.previousTable}
+  lastCentre=''
+  render()
+}
+async function savePin(){
+  if(!pinDraft?.point||pinDraft.saving)return
+  const draft=pinDraft
+  draft.saving=true
+  $('savePin').disabled=true
+  try{
+    const result=await api('pin-location',{point:draft.point})
+    Object.assign(state,result)
+    finishPin(true)
+    notify('Receiver set. Map and aircraft distances now use your pin.')
+  }catch(e){
+    draft.saving=false
+    $('savePin').disabled=false
+    notify('Could not save the pin. '+e.message)
+  }
+}
+$('pin').onclick=()=>startPin()
+$('cancelPin').onclick=()=>finishPin()
+$('savePin').onclick=savePin
