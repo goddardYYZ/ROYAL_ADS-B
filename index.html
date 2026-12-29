@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROYAL ADS-B • Airspace</title>
+<link rel="stylesheet" href="/style.css">
+<header>
+  <div class="brand"><svg width="34" height="32" viewBox="0 0 34 32" fill="currentColor"><path d="M1 6l10 8 6-12 6 12 10-8-5 17H6zm6 20h20v3H7z"/></svg>ROYAL <b>ADS-B</b></div>
+  <nav><button id="radar" class="on">Airspace</button><button id="tableView">Table</button><button id="historyView">History</button><button id="collection">Collection</button><button id="coverage">Coverage</button><button id="records">Records</button></nav>
+  <span id="clock"></span><button id="settings">Receiver</button>
+</header>
+<div id="strip"><span id="signal"></span><span id="totals"></span><span id="message"></span><button id="airport">◎ YYZ</button></div>
+<main>
+  <aside id="list"><div class="bar"><strong>Tracked aircraft</strong><small id="count"></small></div>
+  <input id="filter" placeholder="Search flight, type, airline…" aria-label="Filter aircraft"><div id="entries"></div></aside>
+  <section id="view">
+    <div id="earth" hidden></div><canvas id="scope"></canvas>
+    <div id="tools"><button id="toggleList" title="Aircraft list (T)">☰</button><button id="tilt">3D</button><button id="labels">Labels</button><button id="trail">Trail</button><button id="legendBtn">Legend</button><button id="basemap">Satellite</button><button id="reset">Reset</button></div>
+    <div id="scale"><button id="plus">+</button><span id="range"></span><button id="minus">−</button></div>
+    <div id="legend"></div><div id="hint">Drag to orbit · Wheel to zoom · Click an aircraft</div>
+  </section>
+  <section id="grid" hidden></section>
+  <aside id="inspect" hidden></aside>
+</main>
+<dialog id="panel"><div class="bar"><h2 id="heading"></h2><button id="closePanel">Close ×</button></div><div id="body"></div></dialog>
+<div id="toast" hidden></div>
+<script src="/map.js"></script><script src="/globe.js"></script><script src="/app.js"></script>
+</html>

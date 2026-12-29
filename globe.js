@@ -1,0 +1,157 @@
+'use strict'
+// Load only after opting into the online globe. Radar remains usable without WebGL.
+let viewer,loading=false,lastCentre='',lastFollow='',globeOffered=false
+const cesiumRoot='https://cdn.jsdelivr.net/npm/cesium@1.130.0/Build/Cesium/'
+function loadCesium(){
+  if(window.Cesium)return Promise.resolve()
+  window.CESIUM_BASE_URL=cesiumRoot
+  const css=document.createElement('link')
+  css.rel='stylesheet';css.href=cesiumRoot+'Widgets/widgets.css'
+  document.head.append(css)
+  return new Promise((resolve,reject)=>{
+    const script=document.createElement('script')
+    script.src=cesiumRoot+'Cesium.js'
+    script.onload=resolve
+    script.onerror=()=>reject(Error('Cesium unavailable. Using offline radar.'))
+    document.head.append(script)
+  })
+}
+function terrain(C){
+  let warned=false
+  const cache=new Map()
+  // Terrarium RGB values encode metres. Beyond z14 sample a subsection of the parent tile.
+  async function heights(x,y,z){
+    const n=2**Math.max(0,z-14)
+    const key=[Math.min(z,14),Math.floor(x/n),Math.floor(y/n)].join('/')
+    if(!cache.has(key)){
+      const request=fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+key+'.png')
+        .then(r=>{if(!r.ok)throw Error('Terrain tile failed');return r.blob()})
+        .then(async blob=>{
+          const img=await createImageBitmap(blob,{colorSpaceConversion:'none'})
+          const tile=document.createElement('canvas');tile.width=tile.height=256
+          const g=tile.getContext('2d');g.drawImage(img,0,0);img.close()
+          return g.getImageData(0,0,256,256).data
+        })
+      if(cache.size>=96)cache.delete(cache.keys().next().value)
+      cache.set(key,request)
+    }
+    const values=new Float32Array(65*65)
+    try{
+      const bytes=await cache.get(key)
+      for(let i=0;i<values.length;i++){
+        const px=Math.round(255*(x%n+(i%65)/64)/n)
+        const py=Math.round(255*(y%n+Math.floor(i/65)/64)/n)
+        const j=4*(py*256+px)
+        values[i]=bytes[j]*256+bytes[j+1]+bytes[j+2]/256-32768
+      }
+    }catch{
+      cache.delete(key)
+      if(!warned)notify('Terrain data unavailable in some areas. Using flat tiles there.')
+      warned=true
+    }
+    return values
+  }
+  return new C.CustomHeightmapTerrainProvider({width:65,height:65,callback:heights,
+    tilingScheme:new C.WebMercatorTilingScheme(),credit:new C.Credit('Terrain © Mapzen / AWS Open Data')})
+}
+async function switchGlobe(on){
+  if(loading)return
+  globeOffered=true
+  if(on&&!viewer&&!confirm('Load the online 3D globe? This runs CesiumJS from jsDelivr and requests the viewed area from Esri and AWS. Cancel for local radar.'))return
+  loading=true
+  try{
+    if(on&&!viewer){
+      $('basemap').textContent='Loading…'
+      await loadCesium()
+      const C=Cesium
+      $('earth').hidden=false
+      const imagery=new C.UrlTemplateImageryProvider({
+        url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        maximumLevel:18,credit:new C.Credit('Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community',true)
+      })
+      let warned=false
+      imagery.errorEvent.addEventListener(()=>{if(!warned)notify('Satellite tile unavailable. Radar remains available.');warned=true})
+      viewer=new C.Viewer('earth',{baseLayer:new C.ImageryLayer(imagery),terrainProvider:terrain(C),
+        baseLayerPicker:false,animation:false,timeline:false,geocoder:false,homeButton:false,sceneModePicker:false,
+        navigationHelpButton:false,fullscreenButton:false,infoBox:false,selectionIndicator:false,requestRenderMode:true,
+        maximumRenderTimeChange:Infinity})
+      viewer.scene.globe.maximumScreenSpaceError=2.5
+      viewer.scene.screenSpaceCameraController.minimumZoomDistance=150
+      viewer.screenSpaceEventHandler.setInputAction(e=>{
+        const entity=viewer.scene.pick(e.position)?.id
+        selectAircraft(entity?.id?.startsWith('air:')?entity.id.slice(4):'')
+      },C.ScreenSpaceEventType.LEFT_CLICK)
+    }
+    tilesOn=on;lastCentre=''
+    localStorage.royalGlobe=on?'yes':'no'
+  }catch(e){tilesOn=false;notify(e.message)}
+  finally{
+    loading=false
+    $('earth').hidden=!tilesOn;canvas.hidden=tilesOn
+    $('basemap').textContent=tilesOn?'Radar':'Satellite'
+    if(viewer)viewer.useDefaultRenderLoop=tilesOn
+    draw()
+  }
+}
+function drawGlobe(){
+  if(!viewer||inTable)return
+  viewer.resize()
+  const C=Cesium,cart=C.Cartesian3.fromDegrees
+  const centre=state.center||[43.6777,-79.6248],key=centre.join(',')
+  if(key!==lastCentre){
+    viewer.trackedEntity=undefined;lastFollow=''
+    viewer.camera.lookAt(cart(centre[1],centre[0]),new C.HeadingPitchRange(0,-.87,155000))
+    viewer.camera.lookAtTransform(C.Matrix4.IDENTITY)
+    lastCentre=key
+  }
+  const ids=new Set()
+  function put(id,props){
+    ids.add(id)
+    const prev=viewer.entities.getById(id)
+    if(prev){Object.assign(prev,props);return prev}
+    return viewer.entities.add({id,...props})
+  }
+  if(state.center)put('airport',{position:cart(centre[1],centre[0]),label:{text:state.code,
+    font:'bold 16px monospace',fillColor:C.Color.GOLD,showBackground:true,heightReference:C.HeightReference.CLAMP_TO_GROUND}})
+  const rows=filtered().filter(valid)
+  $('count').textContent=rows.length+' plotted'
+  let focus
+  for(const row of rows){
+    const active=row.hex===selected,col=C.Color.fromCssColorString(colors[row.color])
+    const metres=Math.max(0,(Number(altitude(row))||0)*.3048)
+    const pos=cart(row.lon,row.lat,metres)
+    const entity=put('air:'+row.hex,{position:pos,
+      billboard:{image:airIcon(row.track==null),color:col,width:active?40:27,height:active?40:27,
+        rotation:-(row.track||0)*rad,alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Infinity},
+      label:{text:(row.network?'NET ':'')+call(row)+(active?'  '+(altitude(row)??'?')+' ft':''),
+        show:active||options.labels,font:'bold 14px monospace',pixelOffset:new C.Cartesian2(0,-26),
+        fillColor:active?C.Color.GOLD:col,showBackground:true,disableDepthTestDistance:Infinity},
+      polyline:{positions:[cart(row.lon,row.lat),pos],width:1,material:col.withAlpha(.5),show:metres>0}})
+    if(active)focus=entity
+  }
+  if(options.trail&&focus&&state.trackId===selected){
+    let prev
+    for(const [t,la,lo,color,z] of state.points){
+      const p=cart(lo,la,Math.max(0,z*.3048))
+      if(prev&&t-prev.t<=60&&C.Cartesian3.distance(prev.p,p)<=(t-prev.t)*1000){
+        put('trail:'+t,{polyline:{positions:[prev.p,p],width:3,material:C.Color.fromCssColorString(colors[color])}})
+      }
+      prev={t,p}
+    }
+  }
+  const next=follow&&focus?selected:''
+  if(next!==lastFollow){viewer.trackedEntity=next?focus:undefined;lastFollow=next}
+  for(const entity of [...viewer.entities.values])if(!ids.has(entity.id))viewer.entities.remove(entity)
+  viewer.scene.requestRender()
+}
+const icons=[]
+function airIcon(dot){
+  const i=Number(dot)
+  if(!icons[i]){
+    const icon=document.createElement('canvas');icon.width=icon.height=64
+    const g=icon.getContext('2d');g.translate(32,32);g.scale(2,2);g.fillStyle='white'
+    if(dot){g.beginPath();g.arc(0,0,6,0,7);g.fill()}else{g.lineWidth=2;g.stroke(plane);g.fill(plane)}
+    icons[i]=icon
+  }
+  return icons[i]
+}

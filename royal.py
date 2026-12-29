@@ -1,0 +1,304 @@
+"""ROYAL ADS-B receiver and loopback-only display service."""
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import webbrowser
+
+import adsb_observatory as obs
+import adsb_radar as radar
+import airband
+from network_feed import Secondary
+import aircraft_history as history
+import aircraft_info as info
+import aircraft_photo as photos
+
+ROOT = Path(__file__).resolve().parent
+YYZ = (43.6777, -79.6248)
+serial = ThreadPoolExecutor(1)
+network = ThreadPoolExecutor(1)
+secondary_worker = ThreadPoolExecutor(1)
+photo_lock = threading.Lock()
+cooldowns = {}
+
+
+def simulation(t):
+    rows = []
+    for i, prefix in enumerate(['ACA','WJA','JZA','DAL','FFT','UAL','PDT','ACA','AAL','POE','BAW','FDX','SWA','ACA','KLM','JZA','WJA','UAL']):
+        radius = 7 + (i * 17 % 72)
+        angle = (i*137 + t*9/radius) % 360
+        lat, lon = radar.destination(YYZ, angle, radius)
+        rows.append(dict(hex=f'c0{i:04x}', flight=prefix+str(102+i*39),
+                         lat=lat, lon=lon, track=(angle+90)%360, gs=305,
+                         alt_baro=int(radius*470+800*math.sin(t/80+i)),
+                         t=['B738','A321','E75L','B789'][i%4], seen=0.2, seen_pos=0.2,
+                         rssi=-12-i/2, messages=int(t*4)+i))
+    return rows
+
+
+class Receiver:
+    def __init__(self, args, directory):
+        self.args = args
+        self.demo = args.demo
+        self.remote = Secondary(None if self.demo else getattr(args,'network',None))
+        self.archive = history.HistoryDB(self.demo)
+        self.ob = obs.ObservatoryPage(self, self.archive)
+        self.data = info.Enrichment(info.LocalDatabase(Path(directory)/'empty') if self.demo else None)
+        self.trail = radar.TrailHistory()
+        self.center = YYZ
+        self.code = 'YYZ'
+        self.rows = []
+        self.count = 0
+        self.status = 'Starting'
+        self.online = False
+        self.pending = None
+        self.process = None
+        self.directory = Path(directory)
+        self.file = None
+        self.start = time.time()
+        self.restart()
+
+    def stop(self):
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(3)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.process = None
+
+    def restart(self):
+        self.stop()
+        self.trail.clear()
+        self.ob.store.reset_session()
+        self.rows = []
+        self.count = 0
+        if self.demo:
+            return
+        if self.args.feed:
+            self.file = Path(self.args.feed)
+            return
+        for service in ('readsb','dump1090-fa','dump1090-mutability','dump1090'):
+            file = Path('/run')/service/'aircraft.json'
+            if file.is_file() and time.time()-file.stat().st_mtime < 10:
+                self.file = file
+                return
+        self.file = self.directory/'aircraft.json'
+        self.file.unlink(missing_ok=True)
+        for name in ('dump1090-mutability','readsb','dump1090-fa','dump1090'):
+            if shutil.which(name):
+                flags = ['--device-type','rtlsdr','--device'] if name=='readsb' else ['--device-index']
+                self.process = subprocess.Popen([name,*flags,str(self.args.device),'--ppm',str(self.args.ppm),
+                                                 '--quiet','--write-json',str(self.directory)])
+                break
+
+    def tick(self):
+        try:
+            now = time.time()
+            self.remote.poll(secondary_worker,now)
+            if self.demo:
+                stamp = now
+                rows = simulation(now-self.start)
+                self.count = sum(r['messages'] for r in rows)
+            else:
+                if self.process and self.process.poll() is not None:
+                    raise ValueError('Decoder stopped. Check dongle access and restart.')
+                if not self.file.exists():
+                    raise ValueError('Waiting for aircraft.json. Check decoder and RTL-SDR.')
+                with self.file.open() as f:
+                    data = json.load(f)
+                    stamp = history.snapshot_timestamp(data, os.fstat(f.fileno()).st_mtime, now)
+                if stamp is None:
+                    raise ValueError('Stale receiver feed')
+                rows = data['aircraft']
+                self.count = data.get('messages',0)
+            self.archive.record(rows, stamp)
+            self.ob.capture(rows, stamp, now)
+            lag = max(0,now-stamp)
+            self.trail.update(rows, now, lag)
+            self.rows = radar.recent_aircraft(rows)
+            for row in self.rows:
+                for key in ('seen','signal_age','seen_pos'):
+                    if radar.number(row.get(key)) is not None:
+                        row[key] = float(row[key])+lag
+            self.rows = radar.recent_aircraft(self.rows)
+            self.status = 'Simulation' if self.demo else 'Receiving'
+            self.enrich()
+        except Exception as exc:
+            self.status = str(exc)
+            self.rows = []
+
+    def enrich(self):
+        if self.pending and self.pending.done():
+            try:
+                self.data.store(*self.request, self.pending.result())
+                self.data.status = 'HexDB active'
+            except Exception as exc:
+                self.data.status = 'HexDB paused · '+type(exc).__name__
+                self.data.next_request = time.monotonic()+60
+            self.pending = None
+        if self.online and not self.pending:
+            self.request = self.data.candidate(self.rows)
+            if self.request:
+                self.data.next_request = time.monotonic()+1.6
+                self.pending = network.submit(info.api_lookup,*self.request,key=os.getenv('HEXDB_API_KEY'))
+
+    def query(self, action, q):
+        store = self.ob.store
+        if action == 'restart':
+            self.restart()
+        elif action == 'online':
+            self.online = bool(q['enabled']) and not self.demo
+            self.data.status = 'HexDB enabled' if self.online else 'Online lookups off'
+        elif action == 'center':
+            self.code = q['code']
+            self.center = radar.position(*q['point']) if self.code else None
+        elif action == 'location':
+            if q['source']=='gps':
+                self.ob.start_gps()
+            elif q['source']=='manual':
+                self.ob.manual(*q['point'])
+            else:
+                self.ob.clear_location()
+        elif action == 'history':
+            return self.archive.page(q['search'],q['offset'],50)
+        elif action == 'detail':
+            return self.archive.detail(q['id'],q['offset'],50,q['daily'])
+        elif action == 'collection':
+            return store.collection(None if self.demo else info.DB)
+        elif action == 'records':
+            return store.records()
+        elif action == 'coverage':
+            sites = store.sites()
+            site = q.get('site') or (sites[0]['id'] if sites else None)
+            return dict(sites=sites,site=site,cells=store.cells(site),status=self.ob.status,
+                        error=self.ob.error,diagnostics=self.ob.diagnostics)
+        elif action == 'catalog':
+            self.data.local.close()
+            self.data.local = info.LocalDatabase()
+        elif action == 'state':
+            rows = radar.priority_aircraft(self.remote.merge(self.rows,time.time()),self.center)
+            trail = self.remote.trail if any(a.get('network') and a['hex']==q.get('id') for a in rows) else self.trail
+            first = self.archive.first_seen_dates([a['hex'] for a in rows])
+            for a in rows:
+                a.update(details=self.data.details(a),color=radar.altitude_color(a),
+                         first=history.utc_date(first.get(a['hex'].lower())),
+                         distance=radar.airport_distance(a,self.center) if self.center else None)
+                if a['distance'] is not None:
+                    a['bearing'] = radar.relative(self.center,(a['lat'],a['lon']))[1]
+                else:
+                    a.pop('bearing',None)
+            return dict(rows=rows,status=self.status,demo=self.demo,center=self.center,code=self.code,
+                        messages=self.count,network=self.remote.status,points=trail.points(q.get('id','')),online=self.online,
+                        lookup=self.data.status,key=bool(os.getenv('HEXDB_API_KEY')))
+        return {}
+
+
+def profile(q):
+    with photo_lock:
+        now = time.monotonic()
+        if now < cooldowns.get('next',0):
+            raise ValueError('Please wait three seconds between photos')
+        cooldowns['next'] = now+3
+        photo,status,limits,meta = photos.lookup_profile(q['id'],q.get('hexdb',False),
+            os.getenv('HEXDB_API_KEY'), skip_planes=now<cooldowns.get('Planespotters',0),
+            skip_hex=now<cooldowns.get('HexDB',0),with_photo=photos.available())
+        cooldowns.update({k:time.monotonic()+v for k,v in limits.items()})
+        if photo:
+            buffer = io.BytesIO()
+            photo.pop('image').save(buffer,'JPEG')
+            photo['src'] = 'data:image/jpeg;base64,'+base64.b64encode(buffer.getvalue()).decode()
+        return dict(photo=photo,status=status,meta=meta)
+
+
+def api(action,q):
+    if action in ('airport','geo'):
+        airports,labels = airband.demo_airports() if receiver.demo else airband.load_directory(include_airports=True,include_geography=True)[2:]
+        if action=='geo':
+            return airband.geography_options(airports,labels,q['path'])
+        a = airports[q['ident']] if 'ident' in q else airband.airport_by_code(airports,q['code'])
+        return dict(code=a['iata'] or a['ident'],point=[a['lat'],a['lon']])
+    if action in ('profile','update'):
+        if receiver.demo:
+            raise ValueError('Network disabled in demo')
+        if action=='profile':
+            return profile(q)
+        n = info.build_database()
+        serial.submit(receiver.query,'catalog',{}).result()
+        return n
+    return serial.submit(receiver.query,action,q).result()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def reply(self,content,mime):
+        self.send_response(200)
+        self.send_header('Content-Type',mime+'; charset=utf-8')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Frame-Options','DENY')
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_GET(self):
+        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/style.css'):
+            return self.send_error(404)
+        path = ROOT/('index.html' if self.path=='/' else self.path[1:])
+        self.reply(path.read_bytes(),{'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.suffix])
+
+    def do_POST(self):
+        if self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or self.headers.get('X-Royal')!='1':
+            return self.send_error(403)
+        try:
+            size = int(self.headers['Content-Length'])
+            if not 0<size<8192:
+                raise ValueError('Invalid request')
+            result = api(self.path[1:],json.loads(self.rfile.read(size)))
+            body = json.dumps(result,allow_nan=False)
+        except Exception as exc:
+            body = json.dumps(dict(errorMessage=str(exc)))
+        self.reply(body.encode(),'application/json')
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--demo',action='store_true')
+    parser.add_argument('--feed',help='Existing aircraft.json path')
+    config = Path(os.getenv('XDG_CONFIG_HOME',Path.home()/'.config'))/'royal-ads-b'/'network-url'
+    source = os.getenv('ROYAL_NETWORK_FEED')
+    if source is None and config.is_file():
+        source = config.read_text().strip()
+    parser.add_argument('--network',default=source,help='Optional HTTP(S) aircraft.json URL')
+    parser.add_argument('--device',default='0')
+    parser.add_argument('--ppm',type=int,default=0)
+    parser.add_argument('--port',type=int,default=8765)
+    parser.add_argument('--no-browser',action='store_true')
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(('127.0.0.1',args.port),Handler) as server:
+        host = '127.0.0.1:'+str(server.server_port)
+        receiver = Receiver(args,directory)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        print('http://'+host,flush=True)
+        if not args.no_browser:
+            webbrowser.open('http://'+host)
+        try:
+            while True:
+                serial.submit(receiver.tick).result()
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            receiver.stop()
+            server.shutdown()

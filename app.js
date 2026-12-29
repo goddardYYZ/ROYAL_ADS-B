@@ -1,0 +1,237 @@
+'use strict'
+const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const fmt=(v,n=1)=>v==null?'—':Number(v).toFixed(n)
+const date=t=>t?new Date(t*1000).toISOString().slice(0,19).replace('T',' '):'—'
+const btn=(id,text)=>'<button id="'+id+'">'+esc(text)+'</button>'
+const fields=o=>'<dl>'+Object.entries(o).map(([k,v])=>'<dt>'+esc(k.replaceAll('_',' '))+'</dt><dd>'+esc(v==null?'—':typeof v==='number'&&v>1e9?date(v):v)+'</dd>').join('')+'</dl>'
+const table=(heads,rows)=>'<table><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'
+const tr=(id,cells)=>'<tr data-id="'+esc(id)+'" class="'+(id===selected?'on':'')+'">'+cells.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>'
+let last,photoId='',photoHTML='',inTable=false,toastTimer,search='',offset=0,photoMode='',profileToken=0
+function notify(msg){
+  $('toast').textContent=msg;$('toast').hidden=false;clearTimeout(toastTimer)
+  toastTimer=setTimeout(()=>$('toast').hidden=true,4000)
+}
+window.onunhandledrejection=e=>{
+  const msg=e.reason?.message||'Request failed'
+  if($('panel').open)$('body').prepend(Object.assign(document.createElement('p'),{textContent:msg}))
+  else notify(msg)
+}
+async function api(action,q={}){
+  const r=await fetch('/'+action,{method:'POST',headers:{'X-Royal':'1'},body:JSON.stringify(q)})
+  const data=await r.json()
+  if(data.errorMessage)throw Error(data.errorMessage)
+  return data
+}
+function filtered(){
+  const term=$('filter').value.toLowerCase()
+  return state.rows.filter(a=>[a.hex,call(a),...Object.values(a.details)].join(' ').toLowerCase().includes(term))
+}
+function selectAircraft(id){
+  if(id!==selected){follow=false;last=null;photoHTML='';photoId='';profileToken++}
+  selected=id;render()
+  document.querySelector('#entries .on')?.scrollIntoView({block:'nearest'})
+}
+function render(){
+  const rows=filtered()
+  $('signal').textContent=(state.demo?'DEMO • ':'1090 MHz • ')+state.status
+  $('signal').className=state.demo||state.status!=='Receiving'?'warn':''
+  $('totals').textContent=state.rows.filter(a=>!a.network).length+' local  /  '+state.messages?.toLocaleString()+' messages'
+  $('message').textContent=state.lookup+(state.network?' · NET '+state.network+' '+state.rows.filter(a=>a.network).length:'')
+  $('airport').textContent='◎ '+(state.code||'Set airport')
+  $('clock').textContent=new Date().toISOString().slice(11,19)+' UTC'
+  for(const id in options)$(id).classList.toggle('on',options[id])
+  $('tilt').textContent=options.tilt?'3D':'2D'
+  $('legend').hidden=!options.legendBtn
+  $('list').hidden=!options.toggleList||inTable
+  $('view').hidden=inTable;$('grid').hidden=!inTable
+  $('tableView').classList.toggle('on',inTable);$('radar').classList.toggle('on',!inTable)
+  $('entries').innerHTML=rows.map(a=>'<button class="entry '+(a.hex===selected?'on':'')+'" data-id="'+esc(a.hex)+'"><span class="row"><strong style="color:'+colors[a.color]+'">'+esc((a.network?'NET ':'')+call(a))+'</strong><span>'+esc(altitude(a))+' ft</span></span><span class="row"><small>'+esc(a.details.airline||a.hex)+' · '+esc(a.details.type_code)+'</small><small>'+fmt(a.distance)+' km</small></span><span class="row"><small>'+esc(a.details.flight_number)+' '+esc(a.details.route||'')+'</small><small>'+fmt(a.seen)+' s</small></span></button>').join('')||'<p style="padding:12px">No matching signals</p>'
+  if(inTable){
+    const dist=state.center?['km']:[]
+    $('grid').innerHTML=table(['Source','ICAO','Callsign','Airline','Type','Route','Alt ft','kt','Lat','Lon',...dist,'First seen UTC','Age s'],rows.map(a=>tr(a.hex,[a.network?"NET":"RX",a.hex,call(a),a.details.airline,a.details.type_code,a.details.route,altitude(a),a.gs??a.speed,fmt(a.lat,4),fmt(a.lon,4),...(dist.length?[fmt(a.distance)]:[]),a.first,fmt(a.seen)])))
+  }
+  const live=state.rows.find(a=>a.hex===selected)
+  last=live||last
+  $('inspect').hidden=!last
+  if(last){
+    const a=last,d=a.details
+    $('inspect').innerHTML='<div class="bar"><h2 style="color:'+colors[a.color]+'">'+esc(call(a))+'</h2>'+btn('dismiss','×')+'</div><small>'+esc(live?(a.network?'NET ':'RX ')+a.hex.toUpperCase()+' · '+(d.airline||'Unknown airline'):'CONTACT LOST · LAST SNAPSHOT')+'</small><p>'+esc(d.model||d.type_code)+' · '+esc(d.registration)+'</p>'+btn('follow',follow?'Stop following':'Follow')+(!state.demo?btn('photo','Photo'):'')+photoHTML+
+    fields({'Altitude ft':altitude(a),'Speed kt':a.gs??a.speed,'Track °':fmt(a.track),'Vertical ft/min':a.baro_rate??a.geom_rate,'Distance km':fmt(a.distance),'Bearing °':fmt(a.bearing),'Latitude':fmt(a.lat,5),'Longitude':fmt(a.lon,5),'Position age s':fmt(a.seen_pos??a.seen),'Signal dBFS':a.rssi,'Squawk':a.squawk,'First seen':a.first,'Age s':fmt(a.seen)})+'<h3>Identity</h3>'+fields(d)+btn('logs','Encounters')
+    $('dismiss').onclick=()=>selectAircraft('')
+    $('follow').onclick=()=>{if(!live||!valid(live))return notify('No recent position');follow=!follow;inTable=false;render()}
+    $('logs').onclick=()=>detail(a.hex)
+    if($('photo'))$('photo').onclick=()=>photo(a.hex)
+    wirePhoto()
+  }
+  draw()
+}
+async function poll(){
+  try{
+    const trackId=selected
+    state={...await api('state',{id:trackId}),trackId}
+    render()
+    if(!globeOffered&&!state.demo&&localStorage.royalGlobe!=='no')switchGlobe(true)
+  }catch(e){$('signal').textContent='Disconnected · '+e.message;state.rows=[];draw()}
+  setTimeout(poll,1000)
+}
+function panel(title,html){
+  $('heading').textContent=title;$('body').innerHTML=html
+  if(!$('panel').open)$('panel').showModal()
+}
+$('closePanel').onclick=()=>$('panel').close()
+$('legend').innerHTML=Object.values(colors).map((c,i)=>'<div style="color:'+c+'">● '+['Ground','< 10,000 ft','10–19,999 ft','20–29,999 ft','30,000+ ft','Unknown'][i]+'</div>').join('')
+for(const id in options)$(id).onclick=()=>{options[id]=!options[id];localStorage.royalDisplay=JSON.stringify(options);render()}
+$('basemap').onclick=()=>switchGlobe(!tilesOn)
+$('filter').oninput=render
+for(const id of ['entries','grid'])$(id).onclick=e=>{const row=e.target.closest('[data-id]');if(row)selectAircraft(row.dataset.id)}
+$('tableView').onclick=()=>{inTable=true;render()}
+$('radar').onclick=()=>{inTable=false;render()}
+function consent(){
+  return confirm('Allow HexDB requests for aircraft IDs and callsigns? '+(state.key?'Uses the configured API key.':'Confirm eligible private hobby use under HexDB terms.'))
+}
+function wirePhoto(){
+  const img=$('inspect').querySelector('img')
+  if(img)img.onclick=()=>panel(call(last),photoHTML)
+}
+async function photo(id,archive=false){
+  if(state.demo)return
+  if(!photoMode){
+    const mode=prompt('Send this ICAO address to Planespotters? Enter PLANES for photos only or BOTH to also query HexDB for details and fallback photos.','PLANES')?.toUpperCase()
+    if(!['PLANES','BOTH'].includes(mode)||mode==='BOTH'&&!consent())return
+    photoMode=mode
+  }
+  const token=++profileToken
+  const target=archive?$('archivePhoto'):null
+  if(target)target.textContent='Loading…'
+  else{photoHTML='<p>Loading…</p>';render()}
+  let html
+  try{
+    const {photo:p,status,meta}=await api('profile',{id,hexdb:photoMode==='BOTH'})
+    html=p?'<img class="photo" src="'+esc(p.src)+'"><a target="_blank" rel="noreferrer" href="'+esc(p.link)+'">'+esc(p.credit)+' / '+esc(p.source)+'</a>':'<p>'+esc(status)+'</p>'
+    if(photoMode==='BOTH')html+='<p>'+esc(meta.status)+'</p>'+fields(meta.details)
+  }catch(e){html='<p>'+esc(e.message)+'</p>'}
+  if(target)target.innerHTML=html
+  else if(selected===id&&token===profileToken){photoId=id;photoHTML=html;render()}
+}
+$('settings').onclick=()=>{
+  panel('Receiver', '<p>'+esc(state.status)+' · RTL-SDR / 1090 MHz. History and reception records stay local. Stop the service with Ctrl+C in the launching terminal.</p>'+btn('restart','Restart decoder')+btn('noCenter','Sort by altitude')+
+    (state.demo?'<p>Simulated aircraft. History is in memory. Satellite imagery requires internet.</p>':'<h3>Aircraft data</h3><p>Routes are estimates. A trailing ~ marks an inferred flight number. <a href="https://hexdb.io/terms" target="_blank" rel="noreferrer">HexDB terms</a></p>'+btn('online',state.online?'Disable HexDB':'Enable HexDB')+btn('update','Update offline catalog')+btn('forget','Clear photo consent')))
+  $('restart').onclick=async()=>{await api('restart');$('panel').close()}
+  $('noCenter').onclick=()=>center({code:''})
+  if(state.demo)return
+  $('online').onclick=async()=>{if(state.online||consent()){await api('online',{enabled:!state.online});$('panel').close()}}
+  $('update').onclick=async e=>{e.target.disabled=true;e.target.textContent='Downloading…';try{e.target.textContent=(await api('update'))+' records installed'}finally{e.target.disabled=false}}
+  $('forget').onclick=()=>{photoMode=photoHTML='';profileToken++;$('panel').close();render()}
+}
+async function center(q){
+  await api('center',q);follow=false;inTable=false;$('panel').close()
+  state=await api('state');render()
+}
+async function geography(path=[]){
+  panel('Browse airports','Loading directory…')
+  const choices=await api('geo',{path})
+  panel('Browse airports',btn('back','Back')+'<input id="find" placeholder="Filter"><p></p><div id="choices"></div>')
+  $('back').onclick=()=>path.length?geography(path.slice(0,-1)):$('airport').click()
+  const show=()=>$('choices').innerHTML=choices.filter(x=>x.join(' ').toLowerCase().includes($('find').value.toLowerCase())).map(([k,v])=>'<button data-key="'+esc(k)+'">'+esc(v)+'</button>').join('')
+  $('choices').onclick=async e=>{const k=e.target.dataset.key;if(k!=null)path.length===3?center(await api('airport',{ident:k})):geography([...path,k])}
+  $('find').oninput=show;show()
+}
+$('airport').onclick=()=>{
+  panel('Radar centre','<p>Use an IATA or ICAO code. The first live search downloads the OurAirports directory. Coverage uses a separate receiver location.</p><form id="lookup"><input id="code" required placeholder="YYZ or CYYZ">'+btn('go','Centre map')+'</form>'+btn('browse','Browse by country'))
+  $('lookup').onsubmit=async e=>{e.preventDefault();$('go').textContent='Searching…';try{await center(await api('airport',{code:$('code').value}))}finally{$('go').textContent='Centre map'}}
+  $('browse').onclick=()=>geography();$('code').focus()
+}
+function pager(n,start,fn){
+  $('prev').disabled=start===0;$('next').disabled=start+50>=n
+  $('prev').onclick=()=>fn(Math.max(0,start-50));$('next').onclick=()=>fn(start+50)
+}
+const pages=(n,i)=>btn('prev','‹')+' '+Math.min(n,i+1)+'–'+Math.min(i+50,n)+' of '+n+' '+btn('next','›')
+async function historyPage(start=0){
+  offset=start
+  const [n,i,rows]=await api('history',{search,offset})
+  panel('Local history · UTC','<form id="searchForm"><input id="search" placeholder="ICAO, type, callsign…" value="'+esc(search)+'">'+btn('searchBtn','Search')+'</form>'+pages(n,i)+table(['ICAO','Callsign','Registration','Type','Last seen','Visits'],rows.map(r=>tr(r.address,[r.address,r.callsign,r.registration,r.type_code,date(r.last_seen),r.encounters]))))
+  $('searchForm').onsubmit=e=>{e.preventDefault();search=$('search').value;historyPage()}
+  pager(n,i,historyPage);wireRows()
+}
+function wireRows(back=()=>historyPage(offset)){
+  $('body').querySelectorAll('[data-id]').forEach(el=>el.onclick=()=>detail(el.dataset.id,false,0,back))
+}
+async function detail(id,daily=false,start=0,back=()=>historyPage(offset)){
+  const [a,n,i,rows]=await api('detail',{id,daily,offset:start})
+  if(!a)return notify('No archive record')
+  panel('Aircraft '+id+' · UTC',btn('back','Back')+btn('daily',daily?'Encounters':'Daily sightings')+(state.demo?'':btn('profile','Look up profile'))+'<div id="archivePhoto"></div>'+fields(a)+pages(n,i)+table(Object.keys(rows[0]||{}),rows.map(r=>'<tr>'+Object.values(r).map(v=>'<td>'+esc(typeof v==='number'&&v>1e9?date(v):v)+'</td>').join('')+'</tr>')))
+  $('back').onclick=back;$('daily').onclick=()=>detail(id,!daily,0,back)
+  if($('profile'))$('profile').onclick=()=>photo(id,true)
+  pager(n,i,s=>detail(id,daily,s,back))
+}
+$('historyView').onclick=()=>historyPage()
+$('collection').onclick=async()=>{
+  const rows=await api('collection')
+  let group='type_code',rare=false,term=''
+  function groups(){
+    const map=new Map()
+    for(const r of rows){
+      if(![r[group],r.model].join(' ').toLowerCase().includes(term.toLowerCase()))continue
+      if(!map.has(r[group]))map.set(r[group],[])
+      map.get(r[group]).push(r)
+    }
+    panel('Collection · '+rows.length+' aircraft',btn('group',group==='type_code'?'By airline':'By type')+btn('rare',rare?'Most common first':'Rarest first')+'<input id="term" placeholder="Search" value="'+esc(term)+'"><div id="groups"></div>')
+    $('group').onclick=()=>{group=group==='type_code'?'airline':'type_code';groups()}
+    $('rare').onclick=()=>{rare=!rare;groups()}
+    $('term').oninput=e=>{term=e.target.value;groups();$('term').focus()}
+    for(const [name,items] of [...map].sort((a,b)=>(rare?1:-1)*(a[1].length-b[1].length))){
+      const b=document.createElement('button');b.textContent=name+' · '+items.length;$('groups').append(b)
+      b.onclick=function list(){
+        panel(name,btn('back','All groups')+table(['ICAO','Registration','Model','Airline','Encounters'],items.map(r=>tr(r.address,[r.address,r.registration,r.model,r.airline,r.encounters]))))
+        $('back').onclick=groups;wireRows(list)
+      }
+    }
+  }
+  groups()
+}
+$('records').onclick=async()=>{
+  const {range,best_day,...stats}=await api('records')
+  stats.collection_goal=[100,500,1000,5000,10000].find(n=>n>stats.unique)||'10,000 reached'
+  if(range)stats.range_goal_km=[50,100,200,300,500].find(n=>n>range.max_range)||'500 reached'
+  if(stats.longest_session){stats.longest_session_seconds=stats.longest_session;delete stats.longest_session}
+  for(const key in stats)if(Array.isArray(stats[key]))stats[key]=fmt(stats[key][0])+' · '+date(stats[key][1])
+  panel('Reception records · UTC',fields({...stats,busiest:best_day.join(' · ')})+'<h3>Furthest reception</h3>'+(range?fields(range):'<p>Set your receiver position in Coverage to record range.</p>'))
+}
+async function coverage(site){
+  const r=await api('coverage',{site})
+  panel('Receiver coverage','<p>'+esc(r.error||r.status)+' Coordinates are stored locally for range measurements.</p>'+btn('manual','Set coordinates')+btn('gps','GPSD')+btn('pause','Pause')+btn('refresh','Refresh')+'<p></p><select id="sites">'+r.sites.map(s=>'<option value="'+s.id+'" '+(s.id===r.site?'selected':'')+'>'+esc(s.source+' · '+s.lat+', '+s.lon+' · '+fmt(s.max_range)+' km')+'</option>').join('')+'</select><canvas width="460" height="460" id="polar" style="display:block;max-width:100%;margin:auto"></canvas><small>15° sectors · 10 km rings · Brighter cells indicate more samples</small>'+fields(r.diagnostics))
+  $('sites').onchange=e=>coverage(+e.target.value)
+  $('refresh').onclick=()=>coverage(r.site)
+  for(const source of ['manual','gps','pause'])$(source).onclick=async()=>{
+    let point
+    if(source==='manual'){
+      const raw=prompt('Actual receiver latitude, longitude')
+      if(!raw)return
+      point=raw.split(',').map(v=>v.trim())
+      if(point.length!==2||point.includes(''))return alert('Enter two coordinates')
+    }
+    await api('location',{source,point});coverage()
+  }
+  const g=$('polar').getContext('2d'),rings=Math.max(5,...r.cells.map(x=>x.ring+1)),step=200/rings
+  g.translate(230,230);g.strokeStyle='#344552';g.fillStyle=gold;g.textAlign='center'
+  g.fillText('N · '+rings*10+' km',0,-211)
+  for(let i=1;i<=rings;i++){g.beginPath();g.arc(0,0,i*step,0,7);g.stroke()}
+  for(const x of r.cells){
+    const a=(x.sector*15-90)*rad,b=a+15*rad
+    g.beginPath();g.arc(0,0,(x.ring+1)*step,a,b);g.arc(0,0,x.ring*step,b,a,true)
+    g.fillStyle='rgba(246,195,108,'+Math.min(1,.23+Math.log10(x.samples)*.24)+')';g.fill()
+  }
+}
+$('coverage').onclick=()=>coverage()
+document.onkeydown=e=>{
+  if($('panel').open||e.target.tagName==='INPUT'||e.ctrlKey||e.altKey||e.metaKey)return
+  const id={l:'labels',p:'trail',t:'toggleList',v:'legendBtn',h:'historyView',a:'airport',m:inTable?'radar':'tableView',b:'photo',f:'photo','+':'plus','-':'minus'}[e.key.toLowerCase()]
+  if(id)$(id)?.click()
+  if(e.key==='Escape')selectAircraft('')
+  if(['ArrowUp','ArrowDown'].includes(e.key)){
+    e.preventDefault()
+    const rows=filtered(),i=rows.findIndex(a=>a.hex===selected)
+    selectAircraft(rows[Math.max(0,Math.min(rows.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.hex||'')
+  }
+}
+poll()
