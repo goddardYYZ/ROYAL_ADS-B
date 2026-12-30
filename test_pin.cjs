@@ -7,7 +7,7 @@ function setup(){
   const $=id=>nodes[id]??={}
   const ctx=vm.createContext({
     $,state:{center:[44,-79],centreAccuracy:2000},follow:false,inTable:false,
-    quitting:false,tilesOn:true,render(){},notify(){},
+    quitting:false,tilesOn:true,render(){},followHeatReceiver(){},notify(){},
     document:{body:{classList:{add(){},remove(){}}}},
     Cesium:{
       Cartesian3:{fromDegrees:(x,y)=>[x,y]},Cartographic:{fromDegrees(){},fromCartesian:p=>p},

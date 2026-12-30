@@ -19,7 +19,16 @@
       <div><strong>Pin receiver and centre map</strong><small id="pinCoords" aria-live="polite"></small></div>
       <input id="pinName" maxlength="48" aria-label="Save radar as" placeholder="Save as… (optional)"><button id="savePin" disabled>Use this spot</button><button id="cancelPin">Cancel</button>
     </div>
-    <div id="tools"><button id="toggleList" title="Aircraft list (T)">☰</button><button id="tilt">3D</button><button id="labels">Labels</button><button id="trail">Trail</button><button id="legendBtn">Legend</button><button id="rings">Rings</button><button id="basemap">Satellite</button><button id="reset">Reset</button></div>
+    <div id="tools"><button id="toggleList" title="Aircraft list (T)">☰</button><button id="tilt">3D</button><button id="labels">Labels</button><button id="trail">Trail</button><button id="legendBtn">Legend</button><button id="rings">Rings</button><button id="heat" title="Show local reception history">Coverage</button><button id="basemap">Satellite</button><button id="reset">Reset</button></div>
+    <section id="heatPanel" hidden aria-label="Airspace reception history">
+      <div class="bar"><strong id="heatRange">Local coverage</strong><button id="fitHeat">Fit range</button></div>
+      <select id="heatSite" aria-label="Receiver history site"><option value="">Active receiver</option></select>
+      <small id="heatSummary" role="status"></small>
+      <div id="heatKey" title="Local position samples in each 15° by 10 km cell">
+        <span>1–9</span><span>10–99</span><span>100–999</span><span>1k+</span>
+      </div>
+      <small id="heatNote">Samples per cell · blank = no samples</small>
+    </section>
     <div id="scale"><button id="plus">+</button><span id="range"></span><button id="minus">−</button></div>
     <div id="legend"></div><div id="hint">Drag to orbit · Wheel to zoom · Click an aircraft</div>
   </section>
@@ -41,5 +50,5 @@
 </main>
 <dialog id="panel"><div class="bar"><h2 id="heading"></h2><button id="closePanel">Close ×</button></div><div id="body"></div></dialog>
 <div id="toast" hidden></div>
-<script src="/map.js"></script><script src="/globe.js"></script><script src="/player.js"></script><script src="/app.js"></script>
+<script src="/map.js"></script><script src="/globe.js"></script><script src="/player.js"></script><script src="/coverage.js"></script><script src="/app.js"></script>
 </html>

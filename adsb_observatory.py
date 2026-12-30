@@ -152,7 +152,7 @@ class ObservatoryStore:
     def reset_location(self):
         self.site=None; self.last_positions={}
 
-    def _site(self,db,location,stamp):
+    def _match_site(self,db,location):
         limit=SITE_RADIUS_KM if location.source=='gps' else .002
         if self.site and self.site['source']==location.source:
             if radar.relative((self.site['lat'],self.site['lon']),(location.lat,location.lon))[0]<=limit:
@@ -161,8 +161,21 @@ class ObservatoryStore:
         for row in db.execute('SELECT id,source,lat,lon FROM coverage_sites WHERE source=?',(location.source,)):
             distance=radar.relative((row['lat'],row['lon']),(location.lat,location.lon))[0]
             if distance<=limit: matches.append((distance,row['id'],dict(row)))
-        if matches: self.site=min(matches,key=lambda r:(r[0],r[1]))[2]
-        else:
+        return min(matches,key=lambda r:(r[0],r[1]))[2] if matches else None
+
+    def active_site(self,location,now):
+        """Resolve an existing recording site without creating a new one."""
+        if not location or not location.usable(now):
+            return None
+        match=self._match_site(self.db(),location)
+        return match['id'] if match else None
+
+    def _site(self,db,location,stamp):
+        match=self._match_site(db,location)
+        if match is self.site and match is not None:
+            return match
+        self.site=match
+        if not match:
             cur=db.execute('INSERT INTO coverage_sites(source,lat,lon,created) VALUES(?,?,?,?)',
                            (location.source,location.lat,location.lon,stamp))
             self.site=dict(id=cur.lastrowid,source=location.source,lat=location.lat,lon=location.lon)

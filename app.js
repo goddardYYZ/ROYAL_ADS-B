@@ -34,6 +34,7 @@ function selectAircraft(id){
   document.querySelector('#entries .on')?.scrollIntoView({block:'nearest'})
 }
 function render(){
+  syncHeat()
   const rows=filtered()
   $('signal').textContent=(state.demo?'DEMO • ':'1090 MHz • ')+state.status
   $('signal').className=state.demo||state.status!=='Receiving'?'warn':''
@@ -241,6 +242,7 @@ async function savedRadars(){
     use.append(coords)
     use.onclick=async()=>{
       Object.assign(state,await api('use-site',{id:site.id}))
+      followHeatReceiver()
       follow=false;inTable=false;lastCentre=''
       $('panel').close()
       render()
@@ -259,6 +261,7 @@ async function savedRadars(){
 $('sitesBtn').onclick=savedRadars
 
 async function center(q){
+  clearHeatFit()
   await api('center',q);follow=false;inTable=false;$('panel').close()
   state=await api('state');render()
 }
@@ -394,6 +397,12 @@ $('records').onclick=async()=>{
 async function coverage(site){
   const r=await api('coverage',{site})
   panel('Receiver coverage','<p>'+esc(r.error||r.status)+' Coordinates are stored locally for range measurements.</p>'+btn('locateSite','Use my location')+btn('pinSite','Pin my location')+btn('manual','Set coordinates')+btn('gps','GPSD')+btn('pause','Pause')+btn('refresh','Refresh')+'<p></p><select id="sites">'+r.sites.map(s=>'<option value="'+s.id+'" '+(s.id===r.site?'selected':'')+'>'+esc((s.source==='manual'?'Fixed':s.source)+' · '+s.lat+', '+s.lon+' · '+fmt(s.max_range)+' km')+'</option>').join('')+'</select><canvas width="460" height="460" id="polar" style="display:block;max-width:100%;margin:auto"></canvas><small>15° sectors · 10 km rings · Brighter cells indicate more samples</small>'+fields(r.diagnostics))
+  if(r.site){
+    const show=document.createElement('button')
+    show.textContent='Show in Airspace'
+    show.onclick=()=>{ $('panel').close();showHeatSite(r.site===r.active?'':String(r.site)) }
+    $('sites').after(show)
+  }
   $('pinSite').onclick=()=>startPin()
   $('locateSite').onclick=locate
   $('sites').onchange=e=>coverage(+e.target.value)
@@ -424,7 +433,7 @@ document.onkeydown=e=>{
     if(e.key==='Escape')finishPin()
     return
   }
-  if($('panel').open||e.target.tagName==='INPUT'||e.ctrlKey||e.altKey||e.metaKey)return
+  if($('panel').open||['INPUT','SELECT'].includes(e.target.tagName)||e.ctrlKey||e.altKey||e.metaKey)return
   const id={l:'labels',p:'trail',t:'toggleList',v:'legendBtn',h:'historyView',a:'airport',m:inTable?'radar':'tableView',b:'photo',f:'photo','+':'plus','-':'minus'}[e.key.toLowerCase()]
   if(id)$(id)?.click()
   if(e.key==='Escape')selectAircraft('')

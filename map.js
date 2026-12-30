@@ -6,7 +6,7 @@ const gold='#edc582', rad=Math.PI/180
 let yaw=-.28, pitch=.91, radius=100, targets=[], drag, tilesOn=false
 let state={rows:[],points:[]}, selected='', follow=false
 const preferences=JSON.parse(localStorage.royalDisplay||'{}')
-const options=Object.assign({rings:true,labels:true,trail:true,legendBtn:true,toggleList:innerWidth>620,tilt:true},preferences)
+const options=Object.assign({heat:true,rings:true,labels:true,trail:true,legendBtn:true,toggleList:innerWidth>620,tilt:true},preferences)
 const valid=a=>Number.isFinite(a.lat) && Number.isFinite(a.lon) && Math.abs(a.lat)<=90 && Math.abs(a.lon)<=180 && (a.seen_pos??a.seen??Infinity)<60
 const altitude=a=>a.alt_baro??a.altitude
 const call=a=>a.flight?.trim()||a.hex.toUpperCase()
@@ -30,7 +30,7 @@ function draw(){
   if(!w||!h)return
   canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
   const focus=state.rows.find(a=>a.hex===selected&&valid(a))
-  const [lat,lon]=follow&&focus?[focus.lat,focus.lon]:state.center||[43.6777,-79.6248]
+  const [lat,lon]=follow&&focus?[focus.lat,focus.lon]:fittedSite()||state.center||[43.6777,-79.6248]
   const k=6371.0088*Math.cos(Math.min(85,Math.abs(lat))*rad),scale=Math.min(w*.435,h*(options.tilt?.54:.405))/radius
   const cx=w/2,cy=h*(options.tilt?.56:.52),dist=Math.max(w,h)*1.55
   currentTilt=options.tilt?pitch:0
@@ -62,6 +62,7 @@ function draw(){
       }
     }
   }
+  if(options.heat)drawRadarHeat(xy,project,circle)
   for(let r of [.25,.5,.75,1]){
     line(circle(r*radius),r===1?'#b89659':'#466270a0')
     const [x,y]=project(r*radius,0);label(r*radius+' km',x,y-5,'#acc0ca',10)
@@ -120,9 +121,9 @@ function draw(){
   $('range').textContent=radius+' km'
   $('count').textContent=targets.length+' plotted'
 }
-function zoom(step){radius=Math.max(5,Math.min(500,Math.round(radius*step)));draw()}
+function zoom(step){radius=Math.max(5,Math.min(1200,Math.round(radius*step)));draw()}
 $('plus').onclick=()=>zoom(.8);$('minus').onclick=()=>zoom(1.25)
-$('reset').onclick=()=>{lastCentre='';yaw=-.28;pitch=.91;radius=100;follow=false;render()}
+$('reset').onclick=()=>{heatFit=null;lastCentre='';yaw=-.28;pitch=.91;radius=100;follow=false;render()}
 canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?.9:1.11)}
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch]}
 canvas.onpointermove=e=>{
@@ -138,7 +139,7 @@ canvas.onpointerup=e=>{
   }
   drag=null
 }
-new ResizeObserver(draw).observe(canvas)
+window.addEventListener("DOMContentLoaded",()=>new ResizeObserver(draw).observe(canvas))
 
 let cachedRadar
 function radarSymbol(){

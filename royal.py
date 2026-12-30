@@ -90,6 +90,8 @@ class Receiver:
         self.directory = Path(directory)
         self.file = None
         self.start = time.time()
+        if self.demo:
+            self.ob.manual(*YYZ,now=self.start-1)
         self.restart()
 
     def stop(self):
@@ -261,8 +263,12 @@ class Receiver:
             return store.records()
         elif action == 'coverage':
             sites = store.sites()
-            site = q.get('site') or (sites[0]['id'] if sites else None)
-            return dict(sites=sites,site=site,cells=store.cells(site),status=self.ob.status,
+            active = store.active_site(self.ob.location,time.time())
+            site = q.get('site') or active
+            if not site and not q.get('followReceiver') and sites:
+                site = sites[0]['id']
+            return dict(sites=sites,site=site,active=active,cells=store.cells(site),status=self.ob.status,
+                        sectorDegrees=obs.SECTOR_DEG,ringKm=obs.RING_KM,
                         error=self.ob.error,diagnostics=self.ob.diagnostics)
         elif action == 'catalog':
             self.data.local.close()
@@ -352,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/style.css'):
+        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/coverage.js','/style.css'):
             return self.send_error(404)
         path = ROOT/('index.html' if self.path=='/' else self.path[1:])
         self.reply(path.read_bytes(),{'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.suffix])

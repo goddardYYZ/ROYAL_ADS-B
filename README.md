@@ -37,6 +37,14 @@ Enter an optional name while placing your pin, or choose **Saved radars → Save
 
 The gold radar icon marks your location on the satellite globe and offline radar. Airport centres retain their codes. **Rings** toggles satellite distance circles around the selected map centre at 10, 25, 50, 100, 150 and 200 km. These use the same horizontal distance model as the aircraft table. They do not indicate measured reception range.
 
+### Coverage on Airspace
+
+The **Coverage** button in the map toolbar toggles the receiver history layer on the satellite globe and offline radar. The layer starts enabled and remembers your preference. It refreshes about every five seconds. If you have no receiver position, pin one first. Demo mode starts with a simulated receiver at Pearson.
+
+Each coloured area covers 15° of bearing and 10 km of range. Blue, teal, green and amber indicate 1–9, 10–99, 100–999 and 1,000 or more local position samples per cell. Unshaded areas have no recorded samples. Traffic patterns and listening time affect the colours, so gaps alone do not establish antenna blind spots. The MAX marker uses the furthest actual reception at that site. The panel gives the distance and true bearing.
+
+Choose **Fit range** to frame the site, or select another recorded site in the layer menu to compare reception. Browsing history leaves your active receiver, airport distances and recording settings unchanged. **Active receiver** returns to the current site. **Reset** restores the normal camera. The main **Coverage** page also has **Show in Airspace**. Only eligible local samples contribute, excluding network aircraft and derived MLAT and TIS-B positions.
+
 ### YouTube player
 
 Open **Music**, enter a YouTube video or live URL that permits embedding, choose **Load**, then press play in the visible player. The volume slider goes from 0 (mute) to 100. Mute remembers the previous nonzero level during the session. The slider setting is saved in this browser. **Stop & close** or **Quit** stops playback. No stream is bundled or requested at launch. Loading a video contacts YouTube and is subject to provider, browser, and embedding restrictions.

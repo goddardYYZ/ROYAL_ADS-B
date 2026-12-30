@@ -112,10 +112,15 @@ function drawGlobe(){
   viewer.resize()
   if(pinDraft)return
   const C=Cesium,cart=C.Cartesian3.fromDegrees
-  const centre=state.center||[43.6777,-79.6248],key=centre.join(',')
+  const fit=fittedSite()
+  const centre=state.center||[43.6777,-79.6248],key=fit?'fit:'+fit.join(','):centre.join(',')
   if(key!==lastCentre){
     viewer.trackedEntity=undefined;lastFollow=''
-    viewer.camera.lookAt(cart(centre[1],centre[0]),new C.HeadingPitchRange(0,-.87,155000))
+    if(fit){
+      const aspect=viewer.canvas.clientWidth/Math.max(1,viewer.canvas.clientHeight)
+      const distance=heatFit.range*2200*Math.max(1,aspect,1/aspect)
+      viewer.camera.lookAt(cart(fit[1],fit[0]),new C.HeadingPitchRange(0,-Math.PI/2,distance))
+    }else viewer.camera.lookAt(cart(centre[1],centre[0]),new C.HeadingPitchRange(0,-.87,155000))
     viewer.camera.lookAtTransform(C.Matrix4.IDENTITY)
     lastCentre=key
   }
@@ -126,6 +131,7 @@ function drawGlobe(){
     if(prev){Object.assign(prev,props);return prev}
     return viewer.entities.add({id,...props})
   }
+  if(options.heat)drawGlobeHeat(C,ids)
   if(state.center)globeReference(C,centre,ids)
   const rows=filtered().filter(valid)
   $('count').textContent=rows.length+' plotted'
@@ -249,6 +255,7 @@ async function savePin(){
   try{
     const result=await api('pin-location',{point:draft.point,name:$('pinName').value.trim()})
     Object.assign(state,result)
+    followHeatReceiver()
     finishPin(true)
     notify('Receiver set. Map and aircraft distances now use your pin.')
   }catch(e){

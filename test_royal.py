@@ -62,7 +62,28 @@ class Tests(unittest.TestCase):
         self.assertTrue(self.r.query('coverage',{})['cells'])
         self.assertGreater(self.r.query('records',{})['range']['max_range'],5)
 
+    def test_airspace_coverage_matches_receiver_and_can_browse_history(self):
+        def layer(**kwargs):
+            return self.r.query('coverage',dict(followReceiver=True,**kwargs))
+        self.r.ob.manual(*royal.YYZ,now=time.time()-2)
+        self.snapshot()
+        first=layer()
+        self.assertEqual(sum(c['samples'] for c in first['cells']),18)
+        self.r.ob.manual(43.5,-80,now=time.time()-2)
+        self.assertFalse(layer()['cells'])
+        self.snapshot()
+        second=layer()
+        self.assertNotEqual(first['site'],second['site'])
+        self.assertEqual(layer(site=first['site'])['active'],second['site'])
+        self.r.query('location',{'source':'pause'})
+        self.assertIsNone(layer()['site'])
+        self.r.ob.manual(*royal.YYZ)
+        self.assertEqual(layer()['site'],first['site'])
+        self.r.query('center',dict(code='JFK',point=[40.64,-73.78]))
+        self.assertEqual(layer()['cells'],first['cells'])
+
     def test_network_merged_but_not_archived(self):
+        self.r.ob.manual(*royal.YYZ,now=time.time()-2)
         self.r.remote.url='https://example.invalid/aircraft.json'
         self.r.remote.next=time.time()+60
         self.r.remote.stamp=time.time()
@@ -70,6 +91,8 @@ class Tests(unittest.TestCase):
                             dict(hex='fe0123',seen=0,flight='ONLYNET',lat=44,lon=-79)]
         rows=self.snapshot()['rows']
         self.assertEqual(len(rows),21)
+        cells=self.r.query('coverage',dict(followReceiver=True))['cells']
+        self.assertEqual(sum(c['samples'] for c in cells),18)
         self.assertEqual([a['hex'] for a in rows if a.get('network')],['fe0123'])
         self.assertEqual(self.r.archive.page('ONLYNET')[0],0)
         self.assertEqual(self.r.ob.store.records()['peak_aircraft'][0],20)
@@ -182,6 +205,7 @@ class Tests(unittest.TestCase):
                 self.assertFalse(post('state')['online'])
                 self.assertFalse(post('state')['autoLocation'])
                 self.assertEqual(len(post('state')['rows']),18)
+                self.assertEqual(sum(c['samples'] for c in post('coverage',followReceiver=True)['cells']),18)
                 self.assertEqual(post('airport',code='YYZ')['code'],'YYZ')
                 self.assertTrue(post('geo',path=[]))
                 for name in ('history','collection','coverage','records','detail'):
@@ -189,7 +213,7 @@ class Tests(unittest.TestCase):
                 self.assertIn('errorMessage',post('profile',id='c00000'))
                 with self.assertRaises(HTTPError):
                     urlopen(origin+'/state',b'{}')
-                for path in ('/','/app.js','/map.js','/globe.js','/player.js','/style.css'):
+                for path in ('/','/app.js','/map.js','/globe.js','/player.js','/coverage.js','/style.css'):
                     with urlopen(origin+path) as response:
                         self.assertTrue(response.read())
                 self.assertFalse(royal.history.db_path().exists())

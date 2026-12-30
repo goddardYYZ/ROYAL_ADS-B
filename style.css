@@ -98,3 +98,16 @@ a{color:var(--gold)}
   header button{padding:6px}
   .brand{font-size:13px}
 }
+#heatPanel{position:absolute;right:14px;bottom:62px;width:235px;max-width:calc(100% - 28px);padding:10px 12px;border:1px solid #394853;background:#091119ed;border-radius:8px;font-size:12px}
+#heatPanel button,#heatPanel select{font-size:12px;padding:5px 7px}
+#heatPanel select{width:100%;margin:7px 0}
+#heatPanel small{font-size:11px;white-space:normal}
+#heatKey{display:flex;margin:9px 0 5px;font:11px monospace}
+#heatKey span{flex:1;padding-top:4px;border-top:4px solid #428ad9}
+#heatKey span:nth-child(2){border-color:#19cfce}
+#heatKey span:nth-child(3){border-color:#a0eb70}
+#heatKey span:nth-child(4){border-color:#ffc048}
+.pinning #heatPanel{display:none}
+#view{container-type:size}
+@container (max-width:480px){#legend{display:none}}
+@container (max-height:410px){#heatKey,#heatNote,#legend{display:none}#heatPanel{bottom:45px}}
