@@ -35,3 +35,8 @@ class Studio(unittest.TestCase):
         self.assertEqual(len(list(self.root.glob('before-v2*'))),1)
         with closing(sqlite3.connect(src)) as db:
             self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],1)
+
+    def test_shapes(self):
+        d=royal.identity.describe(dict(type_code='B748',registration='C-TEST'))
+        self.assertEqual((d['shape'],d['country']),('quad','Canada'))
+        self.assertNotIn('span_m',royal.identity.describe({}))

@@ -109,8 +109,8 @@ function draw(){
     if(active){ctx.beginPath();ctx.arc(0,0,19,0,7);ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.stroke()}
     if(row.track!=null){
       const b=row.track*rad+a
-      ctx.rotate(Math.atan2(Math.sin(b),Math.cos(b)*c));ctx.scale(active?1.1:.85,active?1.1:.85)
-      ctx.strokeStyle='#071016';ctx.lineWidth=2;ctx.stroke(plane);ctx.fill(plane)
+      ctx.rotate(Math.atan2(Math.sin(b),Math.cos(b)*c));const {p:shape,size}=shapeOf(row);const factor=size/30*(active?1.15:1);ctx.scale(factor,factor)
+      ctx.strokeStyle='#071016';ctx.lineWidth=2;ctx.stroke(shape);ctx.fill(shape)
     }else{ctx.beginPath();ctx.arc(0,0,5,0,7);ctx.fill()}
     ctx.restore()
     if(active||options.labels){

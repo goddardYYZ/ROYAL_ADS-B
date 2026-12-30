@@ -141,7 +141,7 @@ function drawGlobe(){
     const metres=Math.max(0,(Number(altitude(row))||0)*.3048)
     const pos=cart(row.lon,row.lat,metres)
     const entity=put('air:'+row.hex,{position:pos,
-      billboard:{image:airIcon(row.track==null),color:col,width:active?40:27,height:active?40:27,
+      billboard:{image:airIcon(row.track==null,row),color:col,width:active?44:shapeOf(row).size,height:active?44:shapeOf(row).size,
         rotation:-(row.track||0)*rad,alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Infinity},
       label:{text:(row.network?'NET ':'')+call(row)+(active?'  '+(altitude(row)??'?')+' ft':''),
         show:active||options.labels,font:'bold 14px monospace',pixelOffset:new C.Cartesian2(0,-26),
@@ -164,13 +164,13 @@ function drawGlobe(){
   for(const entity of [...viewer.entities.values])if(!ids.has(entity.id))viewer.entities.remove(entity)
   viewer.scene.requestRender()
 }
-const icons=[]
-function airIcon(dot){
-  const i=Number(dot)
+const icons=Object.create(null)
+function airIcon(dot,row){
+  const i=dot?"dot":shapeOf(row).key
   if(!icons[i]){
     const icon=document.createElement('canvas');icon.width=icon.height=64
     const g=icon.getContext('2d');g.translate(32,32);g.scale(2,2);g.fillStyle='white'
-    if(dot){g.beginPath();g.arc(0,0,6,0,7);g.fill()}else{g.lineWidth=2;g.stroke(plane);g.fill(plane)}
+    if(dot){g.beginPath();g.arc(0,0,6,0,7);g.fill()}else{g.lineWidth=2;g.stroke(shapeOf(row).p);g.fill(shapeOf(row).p)}
     icons[i]=icon
   }
   return icons[i]

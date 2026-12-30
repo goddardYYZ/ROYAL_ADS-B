@@ -1,6 +1,7 @@
 """ROYAL ADS-B receiver and loopback-only display service."""
 import argparse
 import flightlog
+import identity
 from release_info import namespace, VERSION
 import base64
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -62,7 +63,7 @@ def simulation(t):
         rows.append(dict(hex=f'c0{i:04x}', flight=prefix+str(102+i*39),
                          lat=lat, lon=lon, track=(angle+90)%360, gs=305,
                          alt_baro=int(radius*470+800*math.sin(t/80+i)),
-                         t=['B738','A321','E75L','B789'][i%4], seen=0.2, seen_pos=0.2,
+                         t=['BCS3','B738','E75L','B789','B748','DH8D','C172','B407','CRJ9'][i%9], seen=0.2, seen_pos=0.2,
                          rssi=-12-i/2, messages=int(t*4)+i))
     return rows
 
@@ -288,7 +289,7 @@ class Receiver:
             trail = self.remote.trail if any(a.get('network') and a['hex']==q.get('id') for a in rows) else self.trail
             first = self.archive.first_seen_dates([a['hex'] for a in rows])
             for a in rows:
-                a.update(details=self.data.details(a),color=radar.altitude_color(a),
+                a.update(details=identity.describe(self.data.details(a)),color=radar.altitude_color(a),
                          first=history.utc_date(first.get(a['hex'].lower())),
                          distance=radar.airport_distance(a,self.center) if self.center else None)
                 if a['distance'] is not None:
@@ -368,7 +369,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/coverage.js','/studio.js','/style.css'):
+        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/coverage.js','/shapes.js','/studio.js','/style.css'):
             return self.send_error(404)
         path = ROOT/('index.html' if self.path=='/' else self.path[1:])
         self.reply(path.read_bytes(),{'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.suffix])
