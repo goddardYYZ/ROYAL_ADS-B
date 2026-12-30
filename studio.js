@@ -220,3 +220,63 @@ async function observatory(query={},mode=0,layer=-1){
   paint()
 }
 pages['Observatory · 3D range']=$('volumeBtn').onclick=()=>observatory()
+pages['Statistics · Live']=async()=>{
+  page('Live statistics','<select id="span">'+[[900,'15 min'],[3600,'Hour'],[86400,'Day'],[604800,'Week'],[2592000,'Month'],[7776000,'90 days'],[31536000,'Year']].map(([n,t])=>'<option value="'+n+'">'+t+'</option>').join('')+'</select><div id="numbers"></div><p>Drag charts to reorder. Resize from the bottom right. Time series covers retained local frames.</p><div id="charts"></div>')
+  const root=$('charts'),span=$('span')
+  span.value=localStorage.span||3600
+  const labels=['Local positions · mean per interval','Altitude · ft','Type','Operator','Signal · dBFS','Distance · km','Rarity','Country','Bearing · 45° bins']
+  let order=JSON.parse(localStorage.chartOrder||'null')||labels.map((_,i)=>i)
+  let drag
+  for(const i of order){
+    const el=document.createElement('section')
+    el.innerHTML='<strong draggable="true">'+labels[i]+'</strong><canvas id="plot'+i+'" width="540" height="280"></canvas>'
+    el.ondragstart=()=>drag=i
+    el.ondragover=e=>e.preventDefault()
+    el.ondrop=e=>{
+      e.preventDefault()
+      if(drag==null||drag===i)return
+      order=order.filter(v=>v!==drag);order.splice(order.indexOf(i),0,drag)
+      localStorage.chartOrder=JSON.stringify(order)
+      pages['Statistics · Live']()
+    }
+    root.append(el)
+  }
+  let prev
+  async function update(){
+    if(!root.isConnected||!$('panel').open)return
+    const d=await lab('stats',{window:span.value})
+    if(!root.isConnected)return
+    const rows=state.rows.filter(a=>!a.network),tracked=rows.filter(valid)
+    const now=performance.now()
+    const cpu=prev?fmt((d.cpu-prev.cpu)*100000/(now-prev.now))+'%':'…'
+    prev={cpu:d.cpu,now}
+    const stats={'Local':rows.length,'Network':state.rows.length-rows.length,'Positioned':tracked.length,
+      'Messages/s':d.msgRate,'New today':d.records.new_today,'Unique':d.records.unique,
+      'Max km':fmt(d.records.range?.max_range),'Uptime min':Math.floor(d.uptime/60),'DB MiB':d.database,'Peak RAM MiB':d.peakMB,'Server CPU':cpu,
+      'Rare or higher':rows.filter(a=>a.details.tier>=2).length}
+    $('numbers').innerHTML=Object.entries(stats).map(([k,v])=>'<div><small>'+k+'</small><b>'+esc(v)+'</b></div>').join('')
+    const bucket=(v,n)=>v==null?'Unknown':v==='ground'?'Ground':Math.floor(v/n)*n+'+'
+    const keys=[null,a=>bucket(altitude(a),5000),a=>a.details.type_code,a=>a.details.airline,a=>bucket(a.rssi,5),a=>bucket(a.distance,25),a=>a.details.rarity,a=>a.details.country,a=>bucket(a.bearing,45)]
+    for(const i of order){
+      const g=$('plot'+i).getContext('2d')
+      g.clearRect(0,0,540,280);g.font='18px monospace'
+      if(!i){
+        const peak=Math.max(1,...d.series.map(x=>x[1]))
+        g.fillStyle='#68d7c2'
+        for(const [t,v] of d.series)g.fillRect(530-(Date.now()/1000-t)*520/span.value,250-v*210/peak,5,210*v/peak)
+        g.fillText('Peak mean '+fmt(peak),10,25)
+        continue
+      }
+      const freq=new Map()
+      for(const a of rows){const k=keys[i](a)||'Unknown';freq.set(k,1+(freq.get(k)||0))}
+      const items=[...freq].sort((a,b)=>b[1]-a[1]).slice(0,9)
+      items.forEach(([k,v],j)=>{
+        g.fillStyle=gold;g.fillRect(225,10+j*30,250*v/items[0][1],18)
+        g.fillStyle='#e2ebf2';g.fillText(String(k).slice(0,19),4,25+j*30);g.fillText(v,480,25+j*30)
+      })
+    }
+    setTimeout(update,3000)
+  }
+  span.onchange=()=>{localStorage.span=span.value;pages['Statistics · Live']()}
+  update()
+}

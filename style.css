@@ -128,3 +128,10 @@ progress{width:100%;accent-color:var(--gold);display:block}
 summary{cursor:pointer;margin:14px auto}
 #startHour,#endHour{width:68px}
 #volumeView{touch-action:none;cursor:grab}
+#numbers,#charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin-top:14px}
+#numbers div,#charts section{padding:12px;border-radius:7px;border:1px solid var(--line);background:#0a1016}
+#numbers b{font-size:21px;color:var(--gold)}
+#charts{display:flex;flex-wrap:wrap}
+#charts section{width:48%;min-width:240px;resize:both;overflow:auto}
+#charts canvas{display:block;width:100%;margin-top:7px}
+#charts strong{cursor:move}

@@ -67,3 +67,8 @@ class Studio(unittest.TestCase):
         self.assertEqual(sum(c['n'] for c in d['cells']),18)
         self.assertEqual(len(d['cloud']),18)
         self.assertTrue(all(c['mean']<0 for c in d['cells']))
+
+    def test_dashboard(self):
+        stats=self.lab('stats',dict(window=900))
+        self.assertEqual(stats['series'][0][1],18)
+        self.assertEqual(stats['records']['unique'],18)

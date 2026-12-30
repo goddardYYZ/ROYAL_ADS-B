@@ -285,7 +285,24 @@ class FlightLog:
         return dict(groups=groups,site=site,profile=profile,cells=cells,
                     cloud=[p[2:] for p in self.cloud if p[:2]==(site,profile)])
 
+    def stats(self,db,q):
+        import resource
+        now=time.time()
+        window=max(60,min(31536000,int(q.get('window',3600))))
+        step=max(1,window//90)
+        series=db.execute("""SELECT CAST(stamp/? AS INTEGER)*?,AVG(n),SUM(bytes)
+            FROM frames WHERE stamp>? GROUP BY 1 ORDER BY 1""",(step,step,now-window)).fetchall()
+        first,last,count=db.execute("SELECT MIN(stamp),MAX(stamp),MAX(messages)-MIN(messages) FROM frames WHERE stamp>?",(now-10,)).fetchone()
+        pages=db.execute('PRAGMA page_count').fetchone()[0]
+        size=db.execute('PRAGMA page_size').fetchone()[0]
+        return dict(series=[list(r) for r in series],uptime=int(now-self.r.start),
+                    msgRate=round(count/(last-first),1) if first and last>first and count is not None else None,
+                    database=round(pages*size/1048576,2),cpu=time.process_time(),
+                    peakMB=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1),
+                    records=self.r.ob.store.records())
+
     def query(self,action,q):
+        if action=="stats":return self.stats(self.db(),q)
         if action=="volumes":return self.volumes(self.db(),q)
         db=self.db()
         if action=='alerts':
