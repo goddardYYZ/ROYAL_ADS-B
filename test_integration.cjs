@@ -34,7 +34,16 @@ test('demo integrates actual loopback routes, map scripts, widgets and GLB model
   await ctx.poll()
   assert.match(el('inspect').innerHTML,/Trans-Canada/)
   el('facet').value='country'
-  await ctx.album()
+  await el('collection').onclick()
+  const data=await vm.runInContext("lab('collection',{source:'local'})",ctx)
+  const original=ctx.fetch
+  ctx.fetch=async()=>new Response(JSON.stringify({...data,catalog:1735689600}))
+  await el('collection').onclick()
+  assert.match(el('body').innerHTML,/registered owner · 2025-01-01 00:00:00/)
+  ctx.fetch=async()=>new Response(JSON.stringify({...data,catalog:1735689600000000000}))
+  await el('collection').onclick()
+  ctx.fetch=original
+  assert.match(el('body').innerHTML,/registered owner · —/)
   assert.match(el('body').innerHTML,/18 aircraft/)
   await ctx.observatory()
   await ctx.conditions()

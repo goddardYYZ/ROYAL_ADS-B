@@ -1,6 +1,6 @@
 # ROYAL ADS-B Testing
 
-A standalone Linux aircraft tracker for a local RTL-SDR, with a browser-based 3D globe, offline radar and an optional second receiver. **2.0.0-beta.1**. Receive-only hobby display. Do not use for navigation or traffic separation.
+A standalone Linux aircraft tracker for a local RTL-SDR, with a browser-based 3D globe, offline radar and an optional second receiver. **2.0.0-beta.2**. Receive-only hobby display. Do not use for navigation or traffic separation.
 
 ## Linux Mint
 
@@ -17,7 +17,7 @@ Demo opens with synthetic Pearson traffic on the offline radar. Click **Satellit
 
 Launch **ROYAL ADS-B Testing** from the menu or run `~/.local/bin/royal-ads-b-testing`. The local page opens at [127.0.0.1:8766](http://127.0.0.1:8766). Live mode starts the satellite globe automatically unless you previously chose radar. If the globe fails to load, the app falls back to radar. **Radar** switches back. Use **Satellite** to return.
 
-## Testing build · 2.0.0-beta.1
+## Testing build · 2.0.0-beta.2
 
 Use a **separate checkout**. The launcher, default port, database, network feed configuration and cache use testing-specific locations. No merge or installation into the stable checkout is needed. The RTL-SDR is still a single physical device. Run one decoder and point both applications at its aircraft.json if needed.
 

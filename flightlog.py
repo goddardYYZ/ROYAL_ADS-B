@@ -70,7 +70,7 @@ class FlightLog:
         self.regional={}
         self.total=0
         self.recount=0
-        self.catalog_stamp=None
+        self.catalog_mtime_ns=None
         self.visits={}
         self.fleets={}
         self.references={}
@@ -105,13 +105,13 @@ class FlightLog:
         path=aircraft_info.DB
         if self.r.demo or not path.exists():
             return
-        if self.catalog_stamp==path.stat().st_mtime_ns:
+        if self.catalog_mtime_ns==path.stat().st_mtime_ns:
             return
         try:
             with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
                 self.world=dict(db.execute('SELECT type_code,count(*) FROM aircraft WHERE type_code!="" GROUP BY type_code'))
                 self.fleets=dict(db.execute('SELECT owner,count(*) FROM aircraft WHERE owner!="" GROUP BY owner'))
-                self.catalog_stamp=path.stat().st_mtime_ns
+                self.catalog_mtime_ns=path.stat().st_mtime_ns
         except sqlite3.Error:
             pass
 
@@ -265,7 +265,8 @@ class FlightLog:
                 b['earned']=b['name'] in earned
         xp=(10*len(cards)+100*sum(b['earned'] for b in badges)+25*len(counts['country'])) if local else 0
         return dict(cards=cards,counts=counts,goals=goals,fleets=fleet,airlines=airlines,badges=badges,xp=xp,
-                    level=1+int((xp/100)**.5),catalog=self.catalog_stamp)
+                    level=1+int((xp/100)**.5),
+                    catalog=None if self.catalog_mtime_ns is None else self.catalog_mtime_ns / 1_000_000_000)
 
     def volume(self,db,rows,stamp,now):
         import adsb_observatory as obs

@@ -1,7 +1,11 @@
 'use strict'
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const fmt=(v,n=1)=>v==null?'—':Number(v).toFixed(n)
-const date=t=>t?new Date(t*1000).toISOString().slice(0,19).replace('T',' '):'—'
+const date=t=>{
+  if(!t)return '—'
+  const value=new Date(t*1000)
+  return Number.isFinite(value.getTime())?value.toISOString().slice(0,19).replace('T',' '):'—'
+}
 const btn=(id,text)=>'<button id="'+id+'">'+esc(text)+'</button>'
 const fields=o=>'<dl>'+Object.entries(o).map(([k,v])=>'<dt>'+esc(k.replaceAll('_',' '))+'</dt><dd>'+esc(v==null?'—':typeof v==='number'&&v>1e9?date(v):v)+'</dd>').join('')+'</dl>'
 const table=(heads,rows)=>'<table><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'

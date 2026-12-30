@@ -55,6 +55,18 @@ class Studio(unittest.TestCase):
         self.assertGreater(local['xp'],0)
         self.assertFalse(self.lab('collection',dict(source='network'))['cards'])
 
+    def test_collection_catalog_time(self):
+        import aircraft_info
+        from unittest.mock import patch
+        path=self.root/'catalog.sqlite'
+        with closing(sqlite3.connect(path)) as db:
+            db.execute('CREATE TABLE aircraft(type_code TEXT,owner TEXT)')
+        with patch.object(aircraft_info,'DB',path), patch.object(self.r,'demo',False):
+            self.r.log.catalog()
+        for source in ('local','network'):
+            result=self.lab('collection',dict(source=source))
+            self.assertAlmostEqual(result['catalog'],path.stat().st_mtime,places=5)
+
     def test_inbox(self):
         rows=self.lab('alerts',{})
         self.assertTrue(any(a['kind']=='Livery' for a in rows))
