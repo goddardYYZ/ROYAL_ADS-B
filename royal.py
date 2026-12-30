@@ -305,7 +305,7 @@ class Receiver:
             fix = self.ob.location
             receiver_point = (fix.lat,fix.lon) if fix and fix.usable(time.time()) else None
             latest=self.log.db().execute('SELECT * FROM journal WHERE priority>0 ORDER BY id DESC LIMIT 1').fetchone()
-            return dict(alert=dict(latest) if latest else None,watch=self.log.config.get('watch',[]),version=VERSION,logWarning=self.log.warning,receiverPoint=receiver_point,centreAccuracy=self.centre_accuracy,
+            return dict(field=self.log.ops.field,alert=dict(latest) if latest else None,watch=self.log.config.get('watch',[]),version=VERSION,logWarning=self.log.warning,receiverPoint=receiver_point,centreAccuracy=self.centre_accuracy,
                         rows=rows,status=self.status,demo=self.demo,center=self.center,code=self.code,
                         messages=self.count,network=self.remote.status,points=trail.points(q.get('id','')),online=self.online,
                         autoLocation=self.auto_location,catalog=self.catalog_status,
@@ -348,6 +348,9 @@ def update_catalog():
 
 
 def api(action,q):
+    if action=='operations':
+        field=flightlog.operations.load(q['code'],receiver.demo)
+        return serial.submit(receiver.log.query,'select',field).result()
     if action in ('airport','geo'):
         airports,labels = airband.demo_airports() if receiver.demo else airband.load_directory(include_airports=True,include_geography=True)[2:]
         if action=='geo':

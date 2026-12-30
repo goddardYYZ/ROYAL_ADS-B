@@ -280,3 +280,31 @@ pages['Statistics · Live']=async()=>{
   span.onchange=()=>{localStorage.span=span.value;pages['Statistics · Live']()}
   update()
 }
+async function operationsPage(){
+  page('Airport operations','<form id="fieldForm"><input id="icao" placeholder="YYZ" maxlength="4" required>'+btn('monitor','Monitor')+btn('toField','Map')+'</form><p id="opStatus">Select an airport to start monitoring local tracks. Initial runway data loads from OurAirports. Estimates are based on geometry and reported altitude. Demo runways are synthetic.</p><div id="opsContent"></div>')
+  const root=$('opsContent'),input=$('icao'),status=$('opStatus')
+  input.value=state.field?.code||'CYYZ'
+  $('toField').type='button'
+  $('toField').onclick=()=>state.field?center({code:state.field.code,point:state.field.centre}):notify('Select Monitor first')
+  $('fieldForm').onsubmit=async e=>{
+    e.preventDefault()
+    status.textContent='Loading runways…'
+    try{
+      state.field=await api('operations',{code:input.value})
+      status.textContent=state.field.ends.length?'Monitoring · estimated events only':'No usable runway geometry available'
+      await update()
+    }catch(err){status.textContent=err.message}
+  }
+  async function update(){
+    if(!root.isConnected||!$('panel').open)return
+    const d=await lab('ops'),f=d.field
+    if(!f.code||!root.isConnected)return
+    root.innerHTML='<h3>'+esc(f.code)+' · '+d.hourly+' events in 60 min</h3><p>24 h mean arrival spacing '+esc(d.spacing)+' s · aligned aircraft '+d.queue.length+'</p>'+
+      table(['Runway','True °','Length km','24 h movements','Share'],f.ends.map(e=>tr('',[e.name,fmt(e.heading),e.length,d.counts[e.name]||0,fmt(100*(d.counts[e.name]||0)/(Object.values(d.counts).reduce((a,b)=>a+b,0)||1))+'%'])))+
+      '<h3>Estimated queue</h3>'+table(['Flight','Runway','km','Threshold in s','Estimate'],d.queue.map(a=>tr(a.address,[a.call,a.runway,a.km,a.eta,a.event])))+
+      '<h3>Recent observations</h3>'+table(['UTC','Aircraft','Runway','Estimate'],d.events.map(a=>tr(a.address,[date(a.stamp),a.address,a.runway,a.event])))
+  }
+  const timer=setInterval(()=>{if(!root.isConnected||!$('panel').open)clearInterval(timer);else update()},4000)
+  update()
+}
+pages.Operations=$('ops').onclick=operationsPage

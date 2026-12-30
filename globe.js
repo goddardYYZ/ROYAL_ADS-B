@@ -133,6 +133,11 @@ function drawGlobe(){
   }
   if(options.heat)drawGlobeHeat(C,ids)
   if(state.center)globeReference(C,centre,ids)
+  if(options.runways&&state.field)for(const e of state.field.ends){
+    const point=([y,x])=>cart(x,y)
+    put('strip'+e.name,{polyline:{positions:[point(e.threshold),point(e.far)],width:4,material:C.Color.WHITE,clampToGround:true}})
+    put('approach'+e.name,{position:point(e.threshold),label:{text:e.name,font:'12px monospace',showBackground:true,heightReference:C.HeightReference.CLAMP_TO_GROUND,distanceDisplayCondition:new C.DistanceDisplayCondition(0,60000)},polyline:{positions:[point(e.approach),point(e.threshold)],width:2,material:new C.PolylineDashMaterialProperty({color:C.Color.GOLD}),clampToGround:true}})
+  }
   const rows=filtered().filter(valid)
   $('count').textContent=rows.length+' plotted'
   let focus

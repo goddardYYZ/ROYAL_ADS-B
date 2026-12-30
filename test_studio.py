@@ -82,3 +82,12 @@ class Studio(unittest.TestCase):
         m=royal.motion.Monitor()
         for t in range(0,15,5):events=m.detect(a,t)
         self.assertEqual(events[0][0],'Descent')
+
+    def test_ops(self):
+        from operations import load,alignment
+        field=load('YYZ',True)
+        self.lab('select',field)
+        lat,lon=field['centre']
+        a=dict(lat=lat,lon=lon-.04,gs=140,track=90,alt_baro=900,seen=1)
+        self.assertEqual(alignment(field['ends'],a)[1],'09')
+        self.assertFalse(alignment(field['ends'],dict(a,track=180)))

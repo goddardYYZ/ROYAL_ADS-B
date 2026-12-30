@@ -2,6 +2,7 @@
 from collections import deque
 import identity
 import motion
+import operations
 import json
 import os
 from pathlib import Path
@@ -74,6 +75,7 @@ class FlightLog:
         self.fleets={}
         self.recent={}
         self.monitor=motion.Monitor()
+        self.ops=operations.Operations()
         self.cloud=deque(maxlen=6000)
         self.lastfix={}
 
@@ -142,6 +144,7 @@ class FlightLog:
                 'track','baro_rate','rssi','seen_pos','seen','t','r','squawk','type','geom_rate') if k in a})
         blob=zlib.compress(json.dumps(positions,separators=(',',':'),allow_nan=False).encode(),3)
         with db:
+            self.ops.observe(self,db,rows,stamp)
             self.volume(db,rows,stamp,now)
             self.collect(db,rows,stamp,'local')
             db.execute('INSERT OR IGNORE INTO frames VALUES(?,?,?,?,?,?)',
@@ -306,6 +309,8 @@ class FlightLog:
                     records=self.r.ob.store.records())
 
     def query(self,action,q):
+        if action=='ops':return self.ops.report(self.db())
+        if action=='select':return self.ops.select(q)
         if action=="stats":return self.stats(self.db(),q)
         if action=="volumes":return self.volumes(self.db(),q)
         db=self.db()

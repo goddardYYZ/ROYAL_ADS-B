@@ -6,7 +6,7 @@ const gold='#edc582', rad=Math.PI/180
 let yaw=-.28, pitch=.91, radius=100, targets=[], drag, tilesOn=false
 let state={rows:[],points:[]}, selected='', follow=false
 const preferences=JSON.parse(localStorage.royalDisplay||'{}')
-const options=Object.assign({predict:true,heat:true,rings:true,labels:true,trail:true,legendBtn:true,toggleList:innerWidth>620,tilt:true},preferences)
+const options=Object.assign({runways:true,predict:true,heat:true,rings:true,labels:true,trail:true,legendBtn:true,toggleList:innerWidth>620,tilt:true},preferences)
 const valid=a=>Number.isFinite(a.lat) && Number.isFinite(a.lon) && Math.abs(a.lat)<=90 && Math.abs(a.lon)<=180 && (a.seen_pos??a.seen??Infinity)<60
 const altitude=a=>a.alt_baro??a.altitude
 const call=a=>a.flight?.trim()||a.hex.toUpperCase()
@@ -80,6 +80,13 @@ function draw(){
       line([[x-7,y],[x+7,y]],gold,2);line([[x,y-7],[x,y+7]],gold,2)
       label(state.code,x,y+20,gold,12)
     }
+  }
+  if(options.runways&&state.field)for(const e of state.field.ends){
+    const point=p=>project(...xy(...p))
+    if(Math.hypot(...xy(...e.threshold))>radius)continue
+    line([point(e.threshold),point(e.far)],'#fff',3)
+    ctx.setLineDash([4,6]);line([point(e.approach),point(e.threshold)],gold);ctx.setLineDash([])
+    if(radius<50)label(e.name,...point(e.threshold),gold)
   }
   if(options.trail && focus && state.trackId===selected){
     let last
