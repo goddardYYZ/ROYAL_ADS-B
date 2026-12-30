@@ -47,3 +47,10 @@ class Studio(unittest.TestCase):
         d=royal.identity.score({'registration':'C-GNBN','type_code':'B738'},{},{},0,1)
         self.assertNotIn('livery',d)
         self.assertIsNone(d['global_score'])
+
+    def test_album(self):
+        local=self.lab('collection',dict(source='local'))
+        self.assertEqual(len(local['cards']),18)
+        self.assertEqual(local['goals']['livery'][0],1)
+        self.assertGreater(local['xp'],0)
+        self.assertFalse(self.lab('collection',dict(source='network'))['cards'])

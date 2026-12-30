@@ -136,6 +136,7 @@ class FlightLog:
                 'track','baro_rate','rssi','seen_pos','seen','t','r','squawk','type','geom_rate') if k in a})
         blob=zlib.compress(json.dumps(positions,separators=(',',':'),allow_nan=False).encode(),3)
         with db:
+            self.collect(db,rows,stamp,'local')
             db.execute('INSERT OR IGNORE INTO frames VALUES(?,?,?,?,?,?)',
                 (stamp,self.config['profile'],self.r.count,len(positions),blob,len(blob)))
             if now>=self.trim_at:
@@ -143,8 +144,76 @@ class FlightLog:
                 self.trim_at=now+60
         self.last=stamp
 
+    def collect(self,db,rows,stamp,source):
+        for a in rows:
+            ident=a['hex'].lower()
+            if len(ident)!=6 or not all(c in '0123456789abcdef' for c in ident):
+                continue
+            if a.get('seen') is None or a['seen']>=10:
+                continue
+            d=self.details(a)
+            previous=db.execute('SELECT last,identity FROM discoveries WHERE source=? AND address=?',(source,ident)).fetchone()
+            if previous:
+                if previous[0]>=stamp:
+                    continue
+                d={**json.loads(previous[1]),**{k:v for k,v in d.items() if v not in ('',None)}}
+            db.execute("""INSERT INTO discoveries VALUES (?,?,?,?,1,?)
+                ON CONFLICT(source,address) DO UPDATE SET last=excluded.last,
+                encounters=encounters+(excluded.last-last>=300),identity=excluded.identity""",
+                (source,ident,stamp,stamp,json.dumps(d)))
+
+    def collection(self,db,source):
+        from collections import Counter
+        local=source=='local'
+        known={a:(json.loads(data),first,last,n) for a,data,first,last,n in db.execute(
+            'SELECT address,identity,first,last,encounters FROM discoveries WHERE source=?',(source,))}
+        if local:
+            for row in db.execute("SELECT * FROM aircraft WHERE length(address)=6"):
+                ident=row['address']
+                fallback={k:v for k,v in dict(registration=row['registration'],type_code=row['type_code'],callsign=row['callsign']).items() if v}
+                known[ident]=({**fallback,**known.get(ident,({},))[0]},row['first_seen'],row['last_seen'],row['encounters'])
+        cards=[]
+        counts={k:Counter() for k in ['country','livery','type_code','airline','rarity']}
+        owners=Counter()
+        for ident,(d,first,last,n) in known.items():
+            record=self.r.data.local.lookup(ident)
+            if record.get('owner'):
+                owners[record['owner']]+=1
+            d={**{k:v for k,v in record.items() if v},**{k:v for k,v in d.items() if v}}
+            d=identity.score(identity.describe(d),self.world,self.regional,self.total,n)
+            for field in counts:
+                if d.get(field):
+                    counts[field][d[field]]+=1
+            cards.append(dict(**d,address=ident,first=first,last=last,visits=n))
+        cards.sort(key=lambda a:(-a['tier'],-(a['last'] or 0)))
+        goals={}
+        for key,targets in [('country',set(identity.PREFIX.values())),('type_code',set(identity.TYPES)),
+                            ('livery',{v[1] for v in identity.PAINT.values()})]:
+            goals[key]=[len(set(counts[key])&targets),len(targets)]
+        fleet={k:[v,self.fleets[k]] for k,v in owners.most_common() if k in self.fleets}
+        stats=self.r.ob.store.records()
+        badges=[]
+        if local:
+            metrics=[('First contact',len(cards),1),('Plane spotter',len(cards),100),
+                     ('Dedicated observer',len(cards),1000),('Archivist',len(cards),10000),
+                     ('Global citizen',len(counts['country']),100),('Fresh paint',len(counts['livery']),1),
+                     ('Beyond the horizon',(stats['range'] or {}).get('max_range',0),200),
+                     ('Long reach',(stats['range'] or {}).get('max_range',0),300),
+                     ('Exceptional reception',(stats['range'] or {}).get('max_range',0),400),
+                     ('Busy skies',stats.get('peak_aircraft',[0])[0],100),
+                     ('Endurance',stats.get('longest_session',[0])[0],86400),
+                     ('Fleet commander',sum(v==t and t>=5 for v,t in fleet.values()),1)]
+            badges=[dict(name=k,value=round(v,1),goal=t,earned=v>=t) for k,v,t in metrics]
+            if len(counts['type_code'])>=10:
+                badges.append(dict(name='Secret · Ten shapes',earned=True,value=10,goal=10))
+        xp=(10*len(cards)+100*sum(b['earned'] for b in badges)+25*len(counts['country'])) if local else 0
+        return dict(cards=cards,counts=counts,goals=goals,fleets=fleet,badges=badges,xp=xp,
+                    level=1+int((xp/100)**.5),catalog=self.catalog_stamp)
+
     def query(self,action,q):
         db=self.db()
+        if action=='collection':
+            return self.collection(db,q['source'])
         if action=='configure':
             days,mb,profile=int(q['days']),int(q['mb']),q['profile'].strip()
             if not 1<=days<=3650 or not 16<=mb<=102400 or not 1<=len(profile)<=50:

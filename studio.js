@@ -61,3 +61,42 @@ pages['Archive · Replay']=async()=>{
   }
   if(d.n){frame();loop()}
 }
+function meter(name,[n,t]){
+  return '<div class="meter">'+esc(name)+' · '+n+'/'+t+' · '+fmt(n*100/t)+'%<progress max="'+t+'" value="'+n+'"></progress></div>'
+}
+async function album(source='local'){
+  const r=await lab('collection',{source})
+  const ranks=['Observer','Spotter','Tracker','Navigator','Captain','Commander']
+  page('Aircraft collection',btn('swap',source==='local'?'View network':'View local')+btn('grouped','Classic groups')+
+    '<h3>'+esc(source.toUpperCase())+' · '+r.cards.length+' aircraft</h3>'+
+    (source==='local'&&localStorage.progression!=='off'?'<p>'+r.xp+' XP · Level '+r.level+' · '+ranks[Math.min(5,Math.floor(r.level/5))]+'</p><div class="badges">'+r.badges.map(b=>'<span class="'+(b.earned?'earned':'')+'">'+(b.earned?'◆ ':'')+esc(b.name)+' '+b.value+'/'+b.goal+'</span>').join('')+'</div>':'')+
+    btn('progress',localStorage.progression==='off'?'Show progression':'Hide progression')+
+    '<h3>Reference set completion</h3>'+Object.entries(r.goals).map(([k,v])=>meter(k,v)).join('')+
+    '<details><summary>Catalog fleets by registered owner · '+(r.catalog?date(r.catalog):'offline catalog required')+'</summary><p>Owner groups can include lessors. Counts reflect membership in the downloaded snapshot.</p>'+Object.entries(r.fleets).map(([k,v])=>meter(k,v)).join('')+'</details>'+
+    '<p>Scores use catalog type counts, local type frequency and encounter counts. Paint matches are historical leads. Confirm against a recent photograph.</p>'+
+    '<input id="cardSearch" placeholder="Find a registration or type"><select id="facet">'+Object.keys(r.counts).map(k=>'<option>'+k+'</option>').join('')+'</select><select id="choice"></select><div id="cards"></div>'+btn('more','More'))
+  $('progress').onclick=()=>{localStorage.progression=localStorage.progression==='off'?'on':'off';album(source)}
+  $('swap').onclick=()=>album(source==='local'?'network':'local')
+  $('grouped').onclick=legacyCollection
+  let limit=48
+  function show(){
+    const needle=$('cardSearch').value.toLowerCase(),key=$('facet').value,choice=$('choice').value
+    const list=r.cards.filter(a=>(!choice||a[key]===choice)&&JSON.stringify(a).toLowerCase().includes(needle))
+    $('cards').innerHTML=list.slice(0,limit).map(a=>'<button data-card="'+a.address+'" style="border-top:3px solid '+tierColor(a)+'"><small>'+esc(a.rarity)+'</small><h3>'+esc(a.registration||a.address)+'</h3>'+esc(a.type_code||'Unknown')+' · '+esc(a.country)+'<small>'+esc(a.livery||a.airline)+'</small></button>').join('')
+    $('more').hidden=limit>=list.length
+    $('cards').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+      const a=list.find(x=>x.address===b.dataset.card)
+      if(source==='local')detail(a.address,false,0,()=>album(source))
+      else{page('Network · '+a.address,btn('return','Back')+fields(a));$('return').onclick=()=>album(source)}
+    })
+  }
+  $('facet').onchange=()=>{
+    const groups=r.counts[$('facet').value]
+    $('choice').innerHTML='<option value="">All</option>'+Object.entries(groups).sort().map(([k,n])=>'<option value="'+esc(k)+'">'+esc(k)+' ('+n+')</option>').join('')
+    show()
+  }
+  $('more').onclick=()=>{limit+=48;show()}
+  $('choice').onchange=$('cardSearch').oninput=show
+  $('facet').onchange()
+}
+pages.Collection=$('collection').onclick=()=>album()

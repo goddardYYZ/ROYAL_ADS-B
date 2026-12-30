@@ -362,7 +362,7 @@ async function detail(id,daily=false,start=0,back=()=>historyPage(offset)){
   pager(n,i,s=>detail(id,daily,s,back))
 }
 $('historyView').onclick=()=>historyPage()
-$('collection').onclick=async()=>{
+async function legacyCollection(){
   const rows=await api('collection')
   let group='type_code',rare=false,term=''
   function groups(){

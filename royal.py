@@ -137,6 +137,10 @@ class Receiver:
         try:
             now = time.time()
             self.remote.poll(secondary_worker,now)
+            if self.remote.url and self.remote.stamp!=getattr(self,'network_seen',0):
+                with self.log.db() as db:
+                    self.log.collect(db,self.remote.merge([],now),self.remote.stamp,'network')
+                self.network_seen=self.remote.stamp
             if self.demo:
                 stamp = now
                 rows = simulation(now-self.start)
