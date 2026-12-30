@@ -54,3 +54,10 @@ class Studio(unittest.TestCase):
         self.assertEqual(local['goals']['livery'][0],1)
         self.assertGreater(local['xp'],0)
         self.assertFalse(self.lab('collection',dict(source='network'))['cards'])
+
+    def test_inbox(self):
+        rows=self.lab('alerts',{})
+        self.assertTrue(any(a['kind']=='Livery' for a in rows))
+        self.r.tick()
+        self.assertEqual(len(self.lab('alerts',{})),len(rows))
+        self.assertEqual(self.lab('watch',dict(id='abc123')),['abc123'])

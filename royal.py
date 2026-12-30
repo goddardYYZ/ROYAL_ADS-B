@@ -302,7 +302,8 @@ class Receiver:
                     a.pop('bearing',None)
             fix = self.ob.location
             receiver_point = (fix.lat,fix.lon) if fix and fix.usable(time.time()) else None
-            return dict(version=VERSION,logWarning=self.log.warning,receiverPoint=receiver_point,centreAccuracy=self.centre_accuracy,
+            latest=self.log.db().execute('SELECT * FROM journal WHERE priority>0 ORDER BY id DESC LIMIT 1').fetchone()
+            return dict(alert=dict(latest) if latest else None,watch=self.log.config.get('watch',[]),version=VERSION,logWarning=self.log.warning,receiverPoint=receiver_point,centreAccuracy=self.centre_accuracy,
                         rows=rows,status=self.status,demo=self.demo,center=self.center,code=self.code,
                         messages=self.count,network=self.remote.status,points=trail.points(q.get('id','')),online=self.online,
                         autoLocation=self.auto_location,catalog=self.catalog_status,

@@ -3,3 +3,4 @@
 - 0.3.0 · Draw dimension-aware aircraft families and expose registration countries
 - 0.4.0 · Add evidence-labelled rarity scores and documented livery matches
 - 0.5.0 · Separate collections, fleet membership, badges, ranks and progress
+- 0.6.0 · In-app journal, watchlist, priority filters and quiet hours

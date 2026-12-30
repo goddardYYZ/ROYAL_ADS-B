@@ -100,3 +100,28 @@ async function album(source='local'){
   $('facet').onchange()
 }
 pages.Collection=$('collection').onclick=()=>album()
+let lastAlert=0
+function updateInbox(){
+  if($('build'))$('build').textContent='T '+state.version
+  const a=state.alert
+  if(state.logWarning)$('message').textContent='Recorder · '+state.logWarning
+  if(!a||a.id<=lastAlert)return
+  lastAlert=a.id
+  $('inbox').classList.add('on')
+  const hour=new Date().getHours(),start=Number(localStorage.quietStart||0),end=Number(localStorage.quietEnd||0)
+  const quiet=start<end?hour>=start&&hour<end:hour>=start||hour<end
+  if(!quiet&&a.priority>=Number(localStorage.minPriority||2)&&Date.now()/1000-a.stamp<10)notify(a.message)
+}
+pages['Notification history']=$('inbox').onclick=async()=>{
+  const rows=await lab('alerts')
+  $('inbox').classList.remove('on')
+  page('In-app alerts','<h3>Banner preferences</h3><label>Priority <select id="priority"><option value="1">Normal</option><option value="2">High</option><option value="3">Critical</option><option value="4">Silent</option></select></label> Quiet hours <input id="startHour" type="number" min="0" max="23"> to <input id="endHour" type="number" min="0" max="23"><p>Local hours. Equal times disable quiet hours. Click a row to select a live aircraft.</p>'+
+    table(['UTC','Event','Aircraft','Message'],rows.map(a=>tr(a.address,[date(a.stamp),a.kind,a.address,a.message]))))
+  for(const [id,key,fallback] of [['priority','minPriority',2],['startHour','quietStart',0],['endHour','quietEnd',0]]){
+    $(id).value=localStorage[key]||fallback
+    $(id).onchange=e=>{if(e.target.validity.valid)localStorage[key]=e.target.value}
+  }
+  $('body').querySelectorAll('[data-id]').forEach(el=>el.onclick=()=>{
+    if(state.rows.some(a=>a.hex===el.dataset.id)){$('panel').close();selectAircraft(el.dataset.id)}
+  })
+}

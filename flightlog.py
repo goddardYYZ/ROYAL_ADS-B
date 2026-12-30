@@ -70,6 +70,7 @@ class FlightLog:
         self.catalog_stamp=None
         self.visits={}
         self.fleets={}
+        self.recent={}
 
     def db(self):
         db=self.r.archive.open()
@@ -141,8 +142,23 @@ class FlightLog:
                 (stamp,self.config['profile'],self.r.count,len(positions),blob,len(blob)))
             if now>=self.trim_at:
                 self.trim(now)
+                db.execute("DELETE FROM journal WHERE id <= (SELECT MAX(id)-5000 FROM journal)")
                 self.trim_at=now+60
         self.last=stamp
+
+    def event(self,db,stamp,kind,addr,message,priority=1,cooldown=300):
+        key=(kind,addr)
+        if stamp-self.recent.get(key,-1e12)<cooldown:
+            return
+        self.recent[key]=stamp
+        db.execute('INSERT INTO journal(stamp,kind,address,message,priority) VALUES(?,?,?,?,?)',
+                   (stamp,kind,addr,message,priority))
+        if len(self.recent)>5000:
+            self.recent={k:v for k,v in self.recent.items() if stamp-v<3600}
+
+    def alerts(self,db,q):
+        rows=db.execute('SELECT * FROM journal ORDER BY id DESC LIMIT 100').fetchall()
+        return [dict(r) for r in rows]
 
     def collect(self,db,rows,stamp,source):
         for a in rows:
@@ -153,6 +169,18 @@ class FlightLog:
                 continue
             d=self.details(a)
             previous=db.execute('SELECT last,identity FROM discoveries WHERE source=? AND address=?',(source,ident)).fetchone()
+            if source=='local':
+                label=d.get('callsign') or ident.upper()
+                if not previous:
+                    self.event(db,stamp,'Discovery',ident,'First logged · '+label,0)
+                if ident in self.config.get('watch',[]):
+                    self.event(db,stamp,'Watchlist',ident,label+' in range',2,1800)
+                if str(a.get('squawk')) in ('7500','7600','7700'):
+                    self.event(db,stamp,'Squawk',ident,label+' · observed '+str(a['squawk']),3)
+                if d.get('livery'):
+                    self.event(db,stamp,'Livery',ident,label+' · possible '+d['livery'],2,3600)
+                if d['tier']>=2:
+                    self.event(db,stamp,'Rarity',ident,label+' · '+d['rarity'],2,3600)
             if previous:
                 if previous[0]>=stamp:
                     continue
@@ -212,6 +240,16 @@ class FlightLog:
 
     def query(self,action,q):
         db=self.db()
+        if action=='alerts':
+            return self.alerts(db,q)
+        if action=='watch':
+            address=q['id'].lower()
+            watch=set(self.config.get('watch',[]))
+            watch.symmetric_difference_update({address})
+            self.config['watch']=sorted(watch)
+            with db:
+                db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('watch',json.dumps(sorted(watch))))
+            return sorted(watch)
         if action=='collection':
             return self.collection(db,q['source'])
         if action=='configure':

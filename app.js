@@ -35,6 +35,7 @@ function selectAircraft(id){
 }
 function render(){
   syncHeat()
+  if(typeof updateInbox==='function')updateInbox()
   const rows=filtered()
   $('signal').textContent=(state.demo?'DEMO • ':'1090 MHz • ')+state.status
   $('signal').className=state.demo||state.status!=='Receiving'?'warn':''
@@ -73,9 +74,10 @@ function render(){
   if(last){
     const a=last,d=a.details
     $('inspect').innerHTML='<div class="bar"><h2 style="color:'+colors[a.color]+'">'+esc(call(a))+'</h2>'+btn('dismiss','×')+'</div><small>'+esc(live?(a.network?'NET ':'RX ')+a.hex.toUpperCase()+' · '+(d.airline||'Unknown airline'):'CONTACT LOST · LAST SNAPSHOT')+'</small><p>'+esc(d.model||d.type_code)+' · '+esc(d.registration)+'</p>'+btn('follow',follow?'Stop following':'Follow')+(!state.demo?btn('photo',photoHTML?'Retry photo':'Photo'):'')+photoHTML+
-    fields({'Altitude ft':altitude(a),'Speed kt':a.gs??a.speed,'Track °':fmt(a.track),'Vertical ft/min':a.baro_rate??a.geom_rate,'Distance km':fmt(a.distance),'Bearing °':fmt(a.bearing),'Latitude':fmt(a.lat,5),'Longitude':fmt(a.lon,5),'Position age s':fmt(a.seen_pos??a.seen),'Signal dBFS':a.rssi,'Squawk':a.squawk,'First seen':a.first,'Age s':fmt(a.seen)})+'<h3>Identity</h3>'+fields(d)+btn('logs','Encounters')
+    fields({'Altitude ft':altitude(a),'Speed kt':a.gs??a.speed,'Track °':fmt(a.track),'Vertical ft/min':a.baro_rate??a.geom_rate,'Distance km':fmt(a.distance),'Bearing °':fmt(a.bearing),'Latitude':fmt(a.lat,5),'Longitude':fmt(a.lon,5),'Position age s':fmt(a.seen_pos??a.seen),'Signal dBFS':a.rssi,'Squawk':a.squawk,'First seen':a.first,'Age s':fmt(a.seen)})+'<h3>Identity</h3>'+fields(d)+btn('logs','Encounters')+btn('watch',(state.watch||[]).includes(a.hex)?'Unwatch':'Watch')
     $('dismiss').onclick=()=>selectAircraft('')
     $('follow').onclick=()=>{if(!live||!valid(live))return notify('No recent position');follow=!follow;inTable=false;render()}
+    $('watch').onclick=async()=>{state.watch=await api('lab/watch',{id:a.hex});render()}
     $('logs').onclick=()=>detail(a.hex)
     if($('photo'))$('photo').onclick=()=>photo(a.hex)
     wirePhoto()
