@@ -8,3 +8,4 @@
 - 0.8.0 · Live resource, receiver and aircraft dashboard with configurable charts
 - 0.9.0 · Project selected tracks and detect sustained descent, circling and possible holds
 - 1.0.0 · Monitor airport runway geometry, approaches, movements and possible go-arounds
+- 1.1.0 · Add airport weather reports, model winds, weather archive and optional precipitation imagery

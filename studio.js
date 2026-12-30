@@ -308,3 +308,47 @@ async function operationsPage(){
   update()
 }
 pages.Operations=$('ops').onclick=operationsPage
+let radarWeather=null
+function rainLayer(d){
+  if(radarWeather){
+    viewer.imageryLayers.remove(radarWeather)
+    radarWeather=null
+    viewer.scene.requestRender()
+    return
+  }
+  if(!tilesOn||!viewer||!d.rain)return notify('Open Satellite first')
+  const provider=new Cesium.UrlTemplateImageryProvider({
+    url:'https://tilecache.rainviewer.com'+d.rain+'/256/{z}/{x}/{y}/2/1_1.png',
+    maximumLevel:7,credit:new Cesium.Credit('Weather radar · RainViewer · '+date(d.radarTime)+' UTC',true)})
+  radarWeather=viewer.imageryLayers.addImageryProvider(provider)
+  radarWeather.alpha=.55
+  viewer.scene.requestRender()
+}
+async function conditions(){
+  page('Weather · '+(state.field?.code||'CYYZ'),'<p id="wxData">Requesting airport conditions…</p>')
+  const target=$('wxData')
+  const d=await api('weather')
+  if(!target.isConnected)return
+  const wind=d.model?.wind_speed_10m,dir=d.model?.wind_direction_10m
+  const runways=state.field?.code===d.code?state.field.ends:[]
+  const values=Object.fromEntries(Object.entries(d.model||{}).map(([k,v])=>[k,v==null?'—':v+' '+(d.units?.[k]||'')]))
+  page('Weather · '+d.code,btn('reloadWx','Refresh')+btn('wxLog','Archive')+
+    (d.rain||radarWeather?btn('rain',radarWeather?'Hide radar':'Show precipitation'):'')+
+    '<p>Retrieved '+date(d.stamp)+' UTC · '+(state.demo?'Simulated conditions':'AviationWeather.gov · Open-Meteo · RainViewer')+'</p>'+
+    (d.errors.length?'<p>Unavailable · '+esc(d.errors.join(', '))+'</p>':'')+
+    '<h3>METAR</h3><p>'+esc(d.metar)+'</p><h3>TAF</h3><p>'+esc(d.taf)+'</p>'+
+    (d.rain?'<p>Precipitation composite · '+date(d.radarTime)+' UTC · static snapshot</p>':'')+
+    '<h3>Model · airport surface</h3>'+fields(values)+fields(d.sun||{})+
+    '<h3>Upper winds · kt / degrees</h3>'+fields(d.aloft||{})+
+    (wind!=null&&dir!=null&&runways.length?table(['Runway','Headwind kt','Crosswind kt'],runways.map(e=>{
+      const delta=(dir-e.heading)*rad
+      return tr('',[e.name,fmt(wind*Math.cos(delta)),fmt(Math.abs(wind*Math.sin(delta)))])
+    })):'')+'<p>Model wind components are for hobby visualization only. Conditions cache for ten minutes.</p>')
+  $('reloadWx').onclick=conditions
+  if($('rain'))$('rain').onclick=()=>{if(!radarWeather&&!tilesOn)return alert('Open Satellite first');rainLayer(d);$('panel').close()}
+  $('wxLog').onclick=async()=>{
+    const rows=await lab('weather-log',{code:d.code})
+    page('Weather log · '+d.code,table(['UTC','°C','kt','Cloud %','METAR'],rows.map(r=>tr('',[date(r.stamp),r.model?.temperature_2m,r.model?.wind_speed_10m,r.model?.cloud_cover,r.metar]))))
+  }
+}
+pages.Weather=$('wx').onclick=conditions

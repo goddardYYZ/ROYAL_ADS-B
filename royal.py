@@ -1,6 +1,7 @@
 """ROYAL ADS-B receiver and loopback-only display service."""
 import argparse
 import flightlog
+import weather
 import motion
 import identity
 from release_info import namespace, VERSION
@@ -348,6 +349,10 @@ def update_catalog():
 
 
 def api(action,q):
+    if action=='weather':
+        field=receiver.log.ops.field or dict(code='CYYZ',centre=YYZ)
+        data=weather.report(field,receiver.demo)
+        return serial.submit(receiver.log.query,'save-weather',data).result()
     if action=='operations':
         field=flightlog.operations.load(q['code'],receiver.demo)
         return serial.submit(receiver.log.query,'select',field).result()

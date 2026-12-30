@@ -309,6 +309,14 @@ class FlightLog:
                     records=self.r.ob.store.records())
 
     def query(self,action,q):
+        if action=='save-weather':
+            db=self.db()
+            with db:
+                db.execute('INSERT OR REPLACE INTO weather VALUES(?,?,?)',(q['code'],q['stamp'],json.dumps(q)))
+                db.execute('DELETE FROM weather WHERE stamp<?',(time.time()-90*86400,))
+            return q
+        if action=='weather-log':
+            return [json.loads(r[0]) for r in self.db().execute('SELECT data FROM weather WHERE airport=? ORDER BY stamp DESC LIMIT 100',(q['code'],))]
         if action=='ops':return self.ops.report(self.db())
         if action=='select':return self.ops.select(q)
         if action=="stats":return self.stats(self.db(),q)

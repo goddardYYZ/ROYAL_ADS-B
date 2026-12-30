@@ -91,3 +91,8 @@ class Studio(unittest.TestCase):
         a=dict(lat=lat,lon=lon-.04,gs=140,track=90,alt_baro=900,seen=1)
         self.assertEqual(alignment(field['ends'],a)[1],'09')
         self.assertFalse(alignment(field['ends'],dict(a,track=180)))
+
+    def test_weather(self):
+        d=royal.weather.report({'code':'CYYZ'},True)
+        self.lab('save-weather',d)
+        self.assertEqual(self.lab('weather-log',dict(code='CYYZ'))[0]['model']['wind_speed_10m'],12)
