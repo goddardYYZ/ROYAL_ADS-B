@@ -106,6 +106,9 @@ function draw(){
   targets.sort((a,b)=>Number(b.active)-Number(a.active))
   for(const {row,p:[x,y],col,active} of targets){
     ctx.save();ctx.translate(x,y);ctx.fillStyle=col
+    const detail=row.details||{}
+    if(detail.tier>=2){ctx.strokeStyle=tierColor(detail);ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,17,0,7);ctx.stroke()}
+    if(detail.livery)label('◆',16,-12,gold,15)
     if(active){ctx.beginPath();ctx.arc(0,0,19,0,7);ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.stroke()}
     if(row.track!=null){
       const b=row.track*rad+a

@@ -61,7 +61,7 @@ def simulation(t):
         angle = (i*137 + t*9/radius) % 360
         lat, lon = radar.destination(YYZ, angle, radius)
         rows.append(dict(hex=f'c0{i:04x}', flight=prefix+str(102+i*39),
-                         lat=lat, lon=lon, track=(angle+90)%360, gs=305,
+                         lat=lat, lon=lon, r='C-GNBN' if i==0 else '', track=(angle+90)%360, gs=305,
                          alt_baro=int(radius*470+800*math.sin(t/80+i)),
                          t=['BCS3','B738','E75L','B789','B748','DH8D','C172','B407','CRJ9'][i%9], seen=0.2, seen_pos=0.2,
                          rssi=-12-i/2, messages=int(t*4)+i))
@@ -289,7 +289,7 @@ class Receiver:
             trail = self.remote.trail if any(a.get('network') and a['hex']==q.get('id') for a in rows) else self.trail
             first = self.archive.first_seen_dates([a['hex'] for a in rows])
             for a in rows:
-                a.update(details=identity.describe(self.data.details(a)),color=radar.altitude_color(a),
+                a.update(details=self.log.details(a),color=radar.altitude_color(a),
                          first=history.utc_date(first.get(a['hex'].lower())),
                          distance=radar.airport_distance(a,self.center) if self.center else None)
                 if a['distance'] is not None:

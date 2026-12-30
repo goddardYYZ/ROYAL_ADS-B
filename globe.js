@@ -143,9 +143,9 @@ function drawGlobe(){
     const entity=put('air:'+row.hex,{position:pos,
       billboard:{image:airIcon(row.track==null,row),color:col,width:active?44:shapeOf(row).size,height:active?44:shapeOf(row).size,
         rotation:-(row.track||0)*rad,alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Infinity},
-      label:{text:(row.network?'NET ':'')+call(row)+(active?'  '+(altitude(row)??'?')+' ft':''),
-        show:active||options.labels,font:'bold 14px monospace',pixelOffset:new C.Cartesian2(0,-26),
-        fillColor:active?C.Color.GOLD:col,showBackground:true,disableDepthTestDistance:Infinity},
+      label:{text:(row.details.livery?'◆ ':row.details.tier>=2?'✦ ':'')+(row.network?'NET ':'')+call(row)+(active?'  '+(altitude(row)??'?')+' ft':''),
+        show:active||options.labels||!!row.details.livery,font:'bold 14px monospace',pixelOffset:new C.Cartesian2(0,-26),
+        fillColor:active||row.details.livery?C.Color.GOLD:row.details.tier>=2?C.Color.fromCssColorString(tierColor(row.details)):col,showBackground:true,disableDepthTestDistance:Infinity},
       polyline:{positions:[cart(row.lon,row.lat),pos],width:1,material:col.withAlpha(.5),show:metres>0}})
     if(active)focus=entity
   }

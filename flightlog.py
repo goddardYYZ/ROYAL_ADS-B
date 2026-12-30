@@ -1,4 +1,5 @@
 """Testing-only, compressed per-snapshot replay and database migration."""
+import identity
 import json
 import os
 from pathlib import Path
@@ -62,6 +63,13 @@ class FlightLog:
         self.config=None
         self.connection=None
         self.warning=''
+        self.world={}
+        self.regional={}
+        self.total=0
+        self.recount=0
+        self.catalog_stamp=None
+        self.visits={}
+        self.fleets={}
 
     def db(self):
         db=self.r.archive.open()
@@ -83,10 +91,43 @@ class FlightLog:
                     break
             db.execute('DELETE FROM frames WHERE stamp<=?',(stamp,))
 
+    def catalog(self):
+        import aircraft_info
+        path=aircraft_info.DB
+        if self.r.demo or not path.exists():
+            return
+        if self.catalog_stamp==path.stat().st_mtime_ns:
+            return
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+                self.world=dict(db.execute('SELECT type_code,count(*) FROM aircraft WHERE type_code!="" GROUP BY type_code'))
+                self.fleets=dict(db.execute('SELECT owner,count(*) FROM aircraft WHERE owner!="" GROUP BY owner'))
+                self.catalog_stamp=path.stat().st_mtime_ns
+        except sqlite3.Error:
+            pass
+
+    def details(self,a):
+        d=identity.describe(self.r.data.details(a))
+        return identity.score(d,self.world,self.regional,self.total,self.visits.get(a['hex'].lower(),0))
+
+    def identify(self,db,rows,stamp):
+        if stamp>=self.recount:
+            self.catalog()
+            self.regional=dict(db.execute("SELECT type_code,count(*) FROM aircraft WHERE type_code!='' GROUP BY type_code"))
+            self.total=db.execute('SELECT count(*) FROM aircraft').fetchone()[0]
+            self.recount=stamp+60
+        self.visits={}
+        for a in rows:
+            ident=a['hex'].lower()
+            hit=db.execute('SELECT encounters FROM aircraft WHERE address=?',(ident,)).fetchone()
+            if hit:
+                self.visits[ident]=hit[0]
+
     def capture(self,rows,stamp,now):
         if self.last is not None and stamp<=self.last:
             return
         db=self.db()
+        self.identify(db,rows,stamp)
         positions=[]
         for a in rows:
             if a.get('lat') is None or a.get('lon') is None:

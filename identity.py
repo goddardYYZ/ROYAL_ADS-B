@@ -59,3 +59,40 @@ def describe(details):
         length,span,shape=TYPES[code]
         details.update(length_m=length,span_m=span,shape=shape)
     return details
+
+# Documentary matches, not a live assertion that the original paint is still present.
+PAINT={
+ 'C-GNBN':('BCS3','Trans-Canada Air Lines retro','https://www.planespotters.net/airframe/airbus-a220-300-c-gnbn-air-canada/eyqy7k'),
+ 'D-ABYT':('B748','Lufthansa retro','https://www.jetphotos.com/photo/11741086'),
+ 'JA894A':('B789','ANA Pikachu Jet NH','https://www.ana.co.jp/en/jp/international/theme/pikachujet/'),
+}
+TIERS=('Common','Uncommon','Rare','Epic','Legendary','Mythic','Unique')
+
+
+def score(d,world,regional,total,encounters):
+    import math
+    reg=str(d.get('registration') or '').upper()
+    typ=d.get('type_code')
+    paint=PAINT.get(reg)
+    if paint and typ and typ!=paint[0]:
+        paint=None
+    if paint:
+        d.update(livery=paint[1],livery_reference=paint[2])
+    count=world.get(typ)
+    global_score=max(0,round(100-25*math.log10(count))) if count else None
+    local=round(100/(1+regional.get(typ,0)*30/total)) if total>=30 and regional.get(typ) else None
+    personal=round(100/(1+.4*(encounters-1))) if encounters else None
+    values=[(global_score,30),(local,25),(100 if paint else 0,20),(personal,10)]
+    available=[(v,w) for v,w in values if v is not None]
+    raw=round(sum(v*w for v,w in available)/sum(w for _,w in available))
+    # Unknown fleet sizes do not earn scarcity points. Reserve Unique for curated evidence.
+    raw=min(raw,98 if count else (72 if paint else 45))
+    index=sum(raw>=n for n in (20,40,55,70,85,99))
+    if not paint and not count and local is None:
+        index=0
+        d['rarity']='Insufficient data'
+    else:
+        d['rarity']=TIERS[index]
+    d.update(tier=index,overall=raw,global_score=global_score,regional_score=local,
+             personal_score=personal,evidence_weight=sum(w for _,w in available))
+    return d

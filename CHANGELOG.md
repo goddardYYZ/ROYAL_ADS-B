@@ -1,3 +1,4 @@
 # Testing checkpoints
 - 0.2.0 · Isolate testing storage, back up migrations and add compressed replay
 - 0.3.0 · Draw dimension-aware aircraft families and expose registration countries
+- 0.4.0 · Add evidence-labelled rarity scores and documented livery matches

@@ -34,3 +34,7 @@ function shapeOf(row){
   if(shapes.size<512)shapes.set(key,result)
   return result
 }
+
+function tierColor(d){
+  return ['#a3abb6','#69de91','#58baff','#c495fc','#ffd666','#ff586f','#ff98f3'][d.tier]||'#fff'
+}

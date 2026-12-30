@@ -40,3 +40,10 @@ class Studio(unittest.TestCase):
         d=royal.identity.describe(dict(type_code='B748',registration='C-TEST'))
         self.assertEqual((d['shape'],d['country']),('quad','Canada'))
         self.assertNotIn('span_m',royal.identity.describe({}))
+
+    def test_paint(self):
+        row=self.r.query('state',{})['rows'][0]
+        self.assertIn('retro',row['details']['livery'])
+        d=royal.identity.score({'registration':'C-GNBN','type_code':'B738'},{},{},0,1)
+        self.assertNotIn('livery',d)
+        self.assertIsNone(d['global_score'])
