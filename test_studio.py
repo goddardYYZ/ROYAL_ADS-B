@@ -96,3 +96,10 @@ class Studio(unittest.TestCase):
         d=royal.weather.report({'code':'CYYZ'},True)
         self.lab('save-weather',d)
         self.assertEqual(self.lab('weather-log',dict(code='CYYZ'))[0]['model']['wind_speed_10m'],12)
+
+    def test_models(self):
+        import struct
+        for code in royal.identity.TYPES:
+            raw=royal.models.build(code)
+            magic,version,size=struct.unpack('<4sII',raw[:12])
+            self.assertEqual((magic,version,size),(b'glTF',2,len(raw)))

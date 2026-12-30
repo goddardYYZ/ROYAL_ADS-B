@@ -352,3 +352,12 @@ async function conditions(){
   }
 }
 pages.Weather=$('wx').onclick=conditions
+pages['Graphics & cameras']=$('cameras').onclick=cameraPanel
+setInterval(()=>{
+  if(viewMode!=='Cinematic'||quitting||pinDraft||!tilesOn||inTable||$('panel').open)return
+  const candidates=filtered().filter(a=>valid(a)&&a.details.shape&&Number(altitude(a))>0)
+  if(!candidates.length)return
+  const i=(candidates.findIndex(a=>a.hex===selected)+1)%candidates.length
+  selected=candidates[i].hex;last=null;photoHTML='';profileToken++
+  render()
+},16000)

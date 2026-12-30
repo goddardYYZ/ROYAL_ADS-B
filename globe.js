@@ -88,7 +88,7 @@ async function switchGlobe(on,remember=true){
         baseLayerPicker:false,animation:false,timeline:false,geocoder:false,homeButton:false,sceneModePicker:false,
         navigationHelpButton:false,fullscreenButton:false,infoBox:false,selectionIndicator:false,requestRenderMode:true,
         maximumRenderTimeChange:Infinity})
-      viewer.scene.globe.maximumScreenSpaceError=2.5
+      installCamera()
       viewer.scene.screenSpaceCameraController.minimumZoomDistance=150
       viewer.screenSpaceEventHandler.setInputAction(e=>{
         if(pinDraft)return placePin(e.position)
@@ -145,8 +145,9 @@ function drawGlobe(){
     const active=row.hex===selected,col=C.Color.fromCssColorString(colors[row.color])
     const metres=Math.max(0,(Number(altitude(row))||0)*.3048)
     const pos=cart(row.lon,row.lat,metres)
-    const entity=put('air:'+row.hex,{position:pos,
-      billboard:{image:airIcon(row.track==null,row),color:col,width:active?44:shapeOf(row).size,height:active?44:shapeOf(row).size,
+    const {iconRange,...style}=aircraftStyle(C,row,pos,active)
+    const entity=put('air:'+row.hex,{...style,
+      billboard:{distanceDisplayCondition:iconRange,image:airIcon(row.track==null,row),color:col,width:active?44:shapeOf(row).size,height:active?44:shapeOf(row).size,
         rotation:-(row.track||0)*rad,alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Infinity},
       label:{text:(row.details.livery?'◆ ':row.details.tier>=2?'✦ ':'')+(row.network?'NET ':'')+call(row)+(active?'  '+(altitude(row)??'?')+' ft':''),
         show:active||options.labels||!!row.details.livery,font:'bold 14px monospace',pixelOffset:new C.Cartesian2(0,-26),
@@ -206,6 +207,7 @@ async function startPin(point=state.receiverPoint||state.center,accuracy=state.c
   follow=false
   viewer.trackedEntity=undefined
   lastFollow=''
+  if(typeof resetCamera==='function')resetCamera()
   viewer.entities.removeAll()
   document.body.classList.add('pinning')
   $('pinName').value=''

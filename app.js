@@ -28,7 +28,7 @@ function filtered(){
 }
 function selectAircraft(id){
   const changed=id!==selected
-  if(changed){follow=false;last=null;photoHTML='';profileToken++}
+  if(changed){if(typeof resetCamera==='function')resetCamera();follow=false;last=null;photoHTML='';profileToken++}
   selected=id;render()
   if(changed&&id)photo(id,false,true)
   document.querySelector('#entries .on')?.scrollIntoView({block:'nearest'})
@@ -81,7 +81,7 @@ function render(){
         fields(Object.fromEntries(a.prediction.points.slice(1).map(([s,la,lo,z])=>['+'+s+'s',fmt(la,3)+', '+fmt(lo,3)+' · '+fmt(z,0)+' ft']))))
     }
     $('dismiss').onclick=()=>selectAircraft('')
-    $('follow').onclick=()=>{if(!live||!valid(live))return notify('No recent position');follow=!follow;inTable=false;render()}
+    $('follow').onclick=()=>{if(!live||!valid(live))return notify('No recent position');resetCamera();follow=!follow;inTable=false;render()}
     $('watch').onclick=async()=>{state.watch=await api('lab/watch',{id:a.hex});render()}
     $('logs').onclick=()=>detail(a.hex)
     if($('photo'))$('photo').onclick=()=>photo(a.hex)

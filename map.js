@@ -144,7 +144,7 @@ function draw(){
 }
 function zoom(step){radius=Math.max(5,Math.min(1200,Math.round(radius*step)));draw()}
 $('plus').onclick=()=>zoom(.8);$('minus').onclick=()=>zoom(1.25)
-$('reset').onclick=()=>{heatFit=null;lastCentre='';yaw=-.28;pitch=.91;radius=100;follow=false;render()}
+$('reset').onclick=()=>{resetCamera();heatFit=null;lastCentre='';yaw=-.28;pitch=.91;radius=100;follow=false;render()}
 canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?.9:1.11)}
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch]}
 canvas.onpointermove=e=>{

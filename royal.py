@@ -3,6 +3,8 @@ import argparse
 import flightlog
 import weather
 import motion
+import models
+import re
 import identity
 from release_info import namespace, VERSION
 import base64
@@ -384,7 +386,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/coverage.js','/shapes.js','/studio.js','/style.css'):
+        match=re.fullmatch(r'/models/([A-Z0-9]{2,5})(-gold)?[.]glb',self.path)
+        if match and self.headers.get('Host')==host and match[1] in identity.TYPES:
+            data=models.build(match[1],bool(match[2]))
+            self.send_response(200)
+            self.send_header('Content-Type','model/gltf-binary')
+            self.send_header('Content-Length',str(len(data)))
+            self.send_header('Cache-Control','private, max-age=3600')
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/coverage.js','/shapes.js','/camera.js','/studio.js','/style.css'):
             return self.send_error(404)
         path = ROOT/('index.html' if self.path=='/' else self.path[1:])
         self.reply(path.read_bytes(),{'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.suffix])
