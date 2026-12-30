@@ -1,6 +1,7 @@
 """ROYAL ADS-B receiver and loopback-only display service."""
 import argparse
 import flightlog
+import motion
 import identity
 from release_info import namespace, VERSION
 import base64
@@ -293,6 +294,7 @@ class Receiver:
             trail = self.remote.trail if any(a.get('network') and a['hex']==q.get('id') for a in rows) else self.trail
             first = self.archive.first_seen_dates([a['hex'] for a in rows])
             for a in rows:
+                a['prediction']=motion.project(a,self.center) if a['hex']==q.get('id') else {}
                 a.update(details=self.log.details(a),color=radar.altitude_color(a),
                          first=history.utc_date(first.get(a['hex'].lower())),
                          distance=radar.airport_distance(a,self.center) if self.center else None)

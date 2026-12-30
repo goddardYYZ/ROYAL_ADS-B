@@ -75,6 +75,11 @@ function render(){
     const a=last,d=a.details
     $('inspect').innerHTML='<div class="bar"><h2 style="color:'+colors[a.color]+'">'+esc(call(a))+'</h2>'+btn('dismiss','×')+'</div><small>'+esc(live?(a.network?'NET ':'RX ')+a.hex.toUpperCase()+' · '+(d.airline||'Unknown airline'):'CONTACT LOST · LAST SNAPSHOT')+'</small><p>'+esc(d.model||d.type_code)+' · '+esc(d.registration)+'</p>'+btn('follow',follow?'Stop following':'Follow')+(!state.demo?btn('photo',photoHTML?'Retry photo':'Photo'):'')+photoHTML+
     fields({'Altitude ft':altitude(a),'Speed kt':a.gs??a.speed,'Track °':fmt(a.track),'Vertical ft/min':a.baro_rate??a.geom_rate,'Distance km':fmt(a.distance),'Bearing °':fmt(a.bearing),'Latitude':fmt(a.lat,5),'Longitude':fmt(a.lon,5),'Position age s':fmt(a.seen_pos??a.seen),'Signal dBFS':a.rssi,'Squawk':a.squawk,'First seen':a.first,'Age s':fmt(a.seen)})+'<h3>Identity</h3>'+fields(d)+btn('logs','Encounters')+btn('watch',(state.watch||[]).includes(a.hex)?'Unwatch':'Watch')
+    if(options.predict&&a.prediction?.points){
+      $('inspect').insertAdjacentHTML('beforeend','<h3>Projection · 5 min</h3><p>Current course and speed held constant. Uncertainty grows over time.</p>'+
+        (a.prediction.closest!=null?'<p>Nearest map centre · '+a.prediction.closest+' km in '+a.prediction.seconds+' s</p>':'')+
+        fields(Object.fromEntries(a.prediction.points.slice(1).map(([s,la,lo,z])=>['+'+s+'s',fmt(la,3)+', '+fmt(lo,3)+' · '+fmt(z,0)+' ft']))))
+    }
     $('dismiss').onclick=()=>selectAircraft('')
     $('follow').onclick=()=>{if(!live||!valid(live))return notify('No recent position');follow=!follow;inTable=false;render()}
     $('watch').onclick=async()=>{state.watch=await api('lab/watch',{id:a.hex});render()}

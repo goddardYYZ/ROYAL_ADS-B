@@ -1,6 +1,7 @@
 """Testing-only, compressed per-snapshot replay and database migration."""
 from collections import deque
 import identity
+import motion
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,7 @@ class FlightLog:
         self.visits={}
         self.fleets={}
         self.recent={}
+        self.monitor=motion.Monitor()
         self.cloud=deque(maxlen=6000)
         self.lastfix={}
 
@@ -175,6 +177,8 @@ class FlightLog:
             previous=db.execute('SELECT last,identity FROM discoveries WHERE source=? AND address=?',(source,ident)).fetchone()
             if source=='local':
                 label=d.get('callsign') or ident.upper()
+                for kind,message,priority in self.monitor.detect(a,stamp):
+                    self.event(db,stamp,kind,ident,label+' · '+message,priority)
                 if not previous:
                     self.event(db,stamp,'Discovery',ident,'First logged · '+label,0)
                 if ident in self.config.get('watch',[]):

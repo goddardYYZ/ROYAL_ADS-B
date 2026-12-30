@@ -6,3 +6,4 @@
 - 0.6.0 · In-app journal, watchlist, priority filters and quiet hours
 - 0.7.0 · Record altitude cells and RSSI per antenna and render six orbitable coverage views
 - 0.8.0 · Live resource, receiver and aircraft dashboard with configurable charts
+- 0.9.0 · Project selected tracks and detect sustained descent, circling and possible holds

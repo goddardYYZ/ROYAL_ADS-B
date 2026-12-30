@@ -148,6 +148,10 @@ function drawGlobe(){
         fillColor:active||row.details.livery?C.Color.GOLD:row.details.tier>=2?C.Color.fromCssColorString(tierColor(row.details)):col,showBackground:true,disableDepthTestDistance:Infinity},
       polyline:{positions:[cart(row.lon,row.lat),pos],width:1,material:col.withAlpha(.5),show:metres>0}})
     if(active)focus=entity
+    if(active&&options.predict&&row.prediction?.points){
+      const positions=row.prediction.points.map(([t,lat,lon,z])=>cart(lon,lat,Math.max(0,(z||0)*.3048)))
+      put('forecast',{polyline:{positions,width:2,material:new C.PolylineDashMaterialProperty({color:C.Color.GOLD})}})
+    }
   }
   if(options.trail&&focus&&state.trackId===selected){
     let prev

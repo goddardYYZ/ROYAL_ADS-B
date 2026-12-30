@@ -72,3 +72,13 @@ class Studio(unittest.TestCase):
         stats=self.lab('stats',dict(window=900))
         self.assertEqual(stats['series'][0][1],18)
         self.assertEqual(stats['records']['unique'],18)
+
+    def test_prediction(self):
+        a=dict(hex='c00001',lat=0,lon=0,gs=360,track=90,seen=1,alt_baro=20000,baro_rate=-4100)
+        p=royal.motion.project(a,(0,.25))
+        self.assertAlmostEqual(p['seconds'],150,delta=1)
+        self.assertEqual(p['points'][2][-1],15900)
+        self.assertFalse(royal.motion.project(dict(a,seen=40),None))
+        m=royal.motion.Monitor()
+        for t in range(0,15,5):events=m.detect(a,t)
+        self.assertEqual(events[0][0],'Descent')

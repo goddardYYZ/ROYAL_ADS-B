@@ -6,7 +6,7 @@ const gold='#edc582', rad=Math.PI/180
 let yaw=-.28, pitch=.91, radius=100, targets=[], drag, tilesOn=false
 let state={rows:[],points:[]}, selected='', follow=false
 const preferences=JSON.parse(localStorage.royalDisplay||'{}')
-const options=Object.assign({heat:true,rings:true,labels:true,trail:true,legendBtn:true,toggleList:innerWidth>620,tilt:true},preferences)
+const options=Object.assign({predict:true,heat:true,rings:true,labels:true,trail:true,legendBtn:true,toggleList:innerWidth>620,tilt:true},preferences)
 const valid=a=>Number.isFinite(a.lat) && Number.isFinite(a.lon) && Math.abs(a.lat)<=90 && Math.abs(a.lon)<=180 && (a.seen_pos??a.seen??Infinity)<60
 const altitude=a=>a.alt_baro??a.altitude
 const call=a=>a.flight?.trim()||a.hex.toUpperCase()
@@ -89,6 +89,17 @@ function draw(){
       if(last&&t-last.t<=60&&Math.hypot(x-last.x,y-last.y)<=t-last.t)line([last.p,p],colors[col],2)
       last={x,y,p,t}
     }
+  }
+  if(options.predict&&focus?.prediction?.points){
+    ctx.save();ctx.setLineDash([5,5])
+    let prev
+    for(const [t,la,lo,z] of focus.prediction.points){
+      const [x,y]=xy(la,lo),p=project(x,y,z||0)
+      if(Math.hypot(x,y)>radius)break
+      if(prev){line([prev,p],gold,1.5);label('+'+t+'s',p[0],p[1],gold,10)}
+      prev=p
+    }
+    ctx.restore()
   }
   targets=[]
   for(const row of filtered().filter(valid)){
