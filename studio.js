@@ -125,3 +125,98 @@ pages['Notification history']=$('inbox').onclick=async()=>{
     if(state.rows.some(a=>a.hex===el.dataset.id)){$('panel').close();selectAircraft(el.dataset.id)}
   })
 }
+const layers=['0–1k','1–5k','5–10k','10–20k','20–30k','30–40k','40k+']
+let volumeAngle=-.5,volumeTilt=.55
+async function observatory(query={},mode=0,layer=-1){
+  const d=await lab('volumes',query)
+  page('Receiver observatory',btn('refreshVolume','Refresh')+btn('antenna','Antenna profile')+
+    '<h3>3D reception · drag to orbit</h3><select id="group">'+d.groups.map((g,i)=>'<option value="'+i+'" '+(g.site===d.site&&g.profile===d.profile?'selected':'')+'>Site '+g.site+' · '+esc(g.profile)+'</option>').join('')+'</select>'+
+    '<select id="mode">'+['Voxels','Point cloud','Envelope','Wireframe','Cross-section','Altitude layers'].map((m,i)=>'<option value="'+i+'">'+m+'</option>').join('')+'</select>'+
+    '<select id="alt"><option value="-1">All heights</option>'+layers.map((m,i)=>'<option value="'+i+'">'+m+' ft</option>').join('')+'</select>'+
+    '<canvas width="820" height="460" id="volumeView"></canvas>Opacity <input id="alpha" type="range" min="10" max="95" value="65"> Slice ° <input id="slice" type="range" min="0" max="165" step="15" value="0"><small id="volumeLegend"></small><p>All-time bins use exaggerated, evenly spaced altitude bands. Envelope joins adjacent observed sectors only. Point cloud shows up to 6,000 recent session positions. Old flat coverage has no height data.</p>'+
+    table(['Site','Profile','Samples','Max km','Mean dBFS'],d.groups.map(g=>tr('',[g.site+' · '+fmt(g.lat,4)+', '+fmt(g.lon,4),g.profile,g.samples,fmt(g.peak),fmt(g.mean)]))))
+  const canvas=$('volumeView'),g=canvas.getContext('2d'),m=$('mode'),h=$('alt')
+  m.value=mode;h.value=layer
+  function reload(){
+    const row=d.groups[+$('group').value]
+    observatory(row?{site:row.site,profile:row.profile}:{},m.value,h.value)
+  }
+  $('group').onchange=$('refreshVolume').onclick=reload
+  $('antenna').onclick=pages['Archive · Replay']
+  const palette=['#8996ac','#5bddaf','#55d9ed','#679dff','#a38dfa','#d779ff','#ffc165']
+  function paint(){
+    const mode=+m.value,angle=volumeAngle,tilt=mode===4?0:volumeTilt
+    const range=Math.max(20,...d.cells.map(c=>(c.ring+1)*10))
+    const cells=d.cells.filter(c=>+h.value===-1||c.layer===+h.value)
+    const slice=+$('slice').value/15
+    $('volumeLegend').textContent=layers.map((l,i)=>l+' ft').join(' · ')+' | slice '+slice*15+'°'
+    g.globalAlpha=1;g.fillStyle='#060e15';g.fillRect(0,0,820,460)
+    g.font='13px monospace'
+    function project(deg,km,z){
+      const a=deg*rad+(mode===4?Math.PI/2-slice*15*rad:angle)
+      const r=km/range*320
+      return [410+Math.sin(a)*r,330-Math.cos(a)*r*tilt*.56-z*29, -Math.cos(a)*r]
+    }
+    function polygon(points,color,fill){
+      g.beginPath()
+      for(const [x,y] of points)g.lineTo(x,y)
+      g.closePath();g.strokeStyle=color;g.fillStyle=color
+      if(fill)g.fill()
+      g.stroke()
+    }
+    for(let i=1;i<=4;i++){
+      polygon(Array.from({length:72},(_,j)=>project(j*5,i*range/4,0)),'#2c4656',false)
+      g.fillStyle='#b7cad5';g.fillText(i*range/4+' km',410+i*80,351)
+    }
+    if(mode!==4)g.fillText('N',...project(0,range,0).slice(0,2))
+    g.fillText('RX',410,345)
+    if(!cells.length||mode===1&&!d.cloud.length){g.fillText('No samples in this selection yet',260,200);return}
+    const alpha=+$('alpha').value/100
+    if(mode===1){
+      g.globalAlpha=alpha
+      for(const [bearing,dist,z,l] of d.cloud){
+        if(+h.value!==-1&&l!==+h.value)continue
+        const base=[0,1000,5000,10000,20000,30000,40000,60000]
+        const [x,y]=project(bearing,dist,l+Math.max(0,Math.min(1,(z-base[l])/(base[l+1]-base[l]))))
+        g.fillStyle=palette[l];g.fillRect(x,y,3,3)
+      }
+      return
+    }
+    const peaks=new Map()
+    for(const c of cells){
+      const k=c.layer*24+c.sector
+      peaks.set(k,Math.max(c.peak,peaks.get(k)||0))
+    }
+    const faces=[]
+    function face(points,c){
+      faces.push({points,c,depth:points.reduce((v,p)=>v+p[2],0)/points.length})
+    }
+    for(const c of cells){
+      const {layer:l,sector:s,ring:r}=c
+      if(mode===4&&s%12!==slice)continue
+      if(mode===2||mode===3){
+        const next=peaks.get(l*24+(s+1)%24)
+        if(c.peak!==peaks.get(l*24+s)||!next)continue
+        face([project(s*15+7.5,c.peak,l),project(s*15+22.5,next,l),project(s*15+22.5,next,l+1),project(s*15+7.5,c.peak,l+1)],c)
+      }else{
+        const quad=z=>[[s,r],[s+1,r],[s+1,r+1],[s,r+1]].map(([a,b])=>project(a*15,b*10,z))
+        const bottom=quad(l),top=quad(l+.9)
+        face(top,c)
+        if(mode!==5)for(let j=0;j<4;j++){const k=(j+1)%4;face([bottom[j],bottom[k],top[k],top[j]],c)}
+      }
+    }
+    for(const f of faces.sort((a,b)=>a.depth-b.depth)){
+      g.globalAlpha=alpha*Math.min(1,.4+Math.log10(f.c.n+1)/3)
+      polygon(f.points,palette[f.c.layer],mode!==3)
+    }
+    g.globalAlpha=1
+    for(let i=0;i<7;i++){g.fillStyle=palette[i];g.fillText(layers[i],10,318-i*29)}
+  }
+  for(const el of [m,h,$('alpha'),$('slice')])el.oninput=paint
+  canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
+  canvas.onpointermove=e=>{
+    if(canvas.hasPointerCapture(e.pointerId)){volumeAngle+=e.movementX*.01;volumeTilt=Math.min(.7,Math.max(.05,volumeTilt+e.movementY*.005));paint()}
+  }
+  paint()
+}
+pages['Observatory · 3D range']=$('volumeBtn').onclick=()=>observatory()

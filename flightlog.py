@@ -1,4 +1,5 @@
 """Testing-only, compressed per-snapshot replay and database migration."""
+from collections import deque
 import identity
 import json
 import os
@@ -71,6 +72,8 @@ class FlightLog:
         self.visits={}
         self.fleets={}
         self.recent={}
+        self.cloud=deque(maxlen=6000)
+        self.lastfix={}
 
     def db(self):
         db=self.r.archive.open()
@@ -137,6 +140,7 @@ class FlightLog:
                 'track','baro_rate','rssi','seen_pos','seen','t','r','squawk','type','geom_rate') if k in a})
         blob=zlib.compress(json.dumps(positions,separators=(',',':'),allow_nan=False).encode(),3)
         with db:
+            self.volume(db,rows,stamp,now)
             self.collect(db,rows,stamp,'local')
             db.execute('INSERT OR IGNORE INTO frames VALUES(?,?,?,?,?,?)',
                 (stamp,self.config['profile'],self.r.count,len(positions),blob,len(blob)))
@@ -238,7 +242,51 @@ class FlightLog:
         return dict(cards=cards,counts=counts,goals=goals,fleets=fleet,badges=badges,xp=xp,
                     level=1+int((xp/100)**.5),catalog=self.catalog_stamp)
 
+    def volume(self,db,rows,stamp,now):
+        import adsb_observatory as obs
+        from bisect import bisect_right
+        ob=self.r.ob
+        if not ob.store.site or ob.error:
+            return
+        site=ob.store.site['id']
+        source={a['hex'].lower():a for a in rows}
+        samples=obs.coverage_samples(rows,stamp,ob.location,now)
+        for item in samples:
+            ident=item['address']
+            a=source[ident]
+            raw=a.get('alt_baro',a.get('altitude'))
+            z=0 if raw=='ground' else obs.history.number(raw)
+            if z is None or not -2000<=z<=100000:
+                continue
+            key=(site,ident)
+            if self.lastfix.get(key,0)>=item['stamp']:
+                continue
+            self.lastfix[key]=item['stamp']
+            level=bisect_right([1000,5000,10000,20000,30000,40000],z)
+            signal=obs.history.number(a.get('rssi'))
+            profile=self.config['profile']
+            db.execute("""INSERT INTO volumes VALUES (?,?,?,?,?,1,?,?,?)
+                ON CONFLICT(site,profile,sector,ring,layer) DO UPDATE SET
+                n=n+1,signal=signal+excluded.signal,ns=ns+excluded.ns,peak=MAX(peak,excluded.peak)""",
+                (site,profile,item['sector'],item['ring'],level,signal or 0,int(signal is not None),item['distance']))
+            self.cloud.append((site,profile,item['bearing'],item['distance'],z,level))
+        if len(self.lastfix)>4096:
+            self.lastfix={k:v for k,v in self.lastfix.items() if now-v<60}
+
+    def volumes(self,db,q):
+        groups=[dict(r) for r in db.execute("""SELECT v.site,v.profile,s.lat,s.lon,SUM(v.n) samples,
+          MAX(v.peak) peak, SUM(v.signal)/NULLIF(SUM(v.ns),0) mean FROM volumes v
+          JOIN coverage_sites s ON s.id=v.site GROUP BY v.site,v.profile ORDER BY site DESC""")]
+        active=self.r.ob.store.active_site(self.r.ob.location,time.time())
+        default=next((g for g in groups if g['site']==active and g['profile']==self.config['profile']),groups[0] if groups else {})
+        site=q.get('site',default.get('site'))
+        profile=q.get('profile',default.get('profile'))
+        cells=[dict(r) for r in db.execute('SELECT sector,ring,layer,n,peak,signal/NULLIF(ns,0) mean FROM volumes WHERE site=? AND profile=?',(site,profile))]
+        return dict(groups=groups,site=site,profile=profile,cells=cells,
+                    cloud=[p[2:] for p in self.cloud if p[:2]==(site,profile)])
+
     def query(self,action,q):
+        if action=="volumes":return self.volumes(self.db(),q)
         db=self.db()
         if action=='alerts':
             return self.alerts(db,q)

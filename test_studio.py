@@ -61,3 +61,9 @@ class Studio(unittest.TestCase):
         self.r.tick()
         self.assertEqual(len(self.lab('alerts',{})),len(rows))
         self.assertEqual(self.lab('watch',dict(id='abc123')),['abc123'])
+
+    def test_volume(self):
+        d=self.lab('volumes',{})
+        self.assertEqual(sum(c['n'] for c in d['cells']),18)
+        self.assertEqual(len(d['cloud']),18)
+        self.assertTrue(all(c['mean']<0 for c in d['cells']))

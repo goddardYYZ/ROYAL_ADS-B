@@ -4,3 +4,4 @@
 - 0.4.0 · Add evidence-labelled rarity scores and documented livery matches
 - 0.5.0 · Separate collections, fleet membership, badges, ranks and progress
 - 0.6.0 · In-app journal, watchlist, priority filters and quiet hours
+- 0.7.0 · Record altitude cells and RSSI per antenna and render six orbitable coverage views

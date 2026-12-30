@@ -127,3 +127,4 @@ a{color:var(--gold)}
 progress{width:100%;accent-color:var(--gold);display:block}
 summary{cursor:pointer;margin:14px auto}
 #startHour,#endHour{width:68px}
+#volumeView{touch-action:none;cursor:grab}
