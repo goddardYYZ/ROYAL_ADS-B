@@ -13,14 +13,14 @@ if [[ "${1:-}" == --dependencies ]]; then
     sudo apt-get install "${packages[@]}"
 fi
 python3 -c 'import sys; assert sys.version_info >= (3,9), "Python 3.9+ required"'
-printf '#!/usr/bin/env bash\nexec python3 %q "$@"\n' "$root/royal.py" > "$bin/royal-ads-b"
-chmod +x "$bin/royal-ads-b"
-cat > "$apps/royal-ads-b.desktop" <<DESKTOP
+printf '#!/usr/bin/env bash\nexec python3 %q "$@"\n' "$root/royal.py" > "$bin/royal-ads-b-testing"
+chmod +x "$bin/royal-ads-b-testing"
+cat > "$apps/royal-ads-b-testing.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=ROYAL ADS-B
+Name=ROYAL ADS-B Testing
 Comment=Local 1090 MHz aircraft tracker
-Exec="$bin/royal-ads-b"
+Exec="$bin/royal-ads-b-testing"
 Icon=airplane-mode-symbolic
 Terminal=true
 Categories=Science;HamRadio;
@@ -28,6 +28,6 @@ Actions=Demo;
 
 [Desktop Action Demo]
 Name=Simulated Toronto traffic
-Exec="$bin/royal-ads-b" --demo
+Exec="$bin/royal-ads-b-testing" --demo
 DESKTOP
-printf 'Installed ROYAL ADS-B in the applications menu. Try %s/royal-ads-b --demo\n' "$bin"
+printf 'Installed ROYAL ADS-B Testing in the applications menu. Try %s/royal-ads-b-testing --demo\n' "$bin"

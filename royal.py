@@ -1,5 +1,7 @@
 """ROYAL ADS-B receiver and loopback-only display service."""
 import argparse
+import flightlog
+from release_info import namespace, VERSION
 import base64
 from concurrent.futures import Future, ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -71,6 +73,7 @@ class Receiver:
         self.demo = args.demo
         self.remote = Secondary(None if self.demo else getattr(args,'network',None))
         self.archive = history.HistoryDB(self.demo)
+        self.log = flightlog.FlightLog(self)
         self.ob = obs.ObservatoryPage(self, self.archive)
         self.data = info.Enrichment(info.LocalDatabase(Path(directory)/'empty') if self.demo else None)
         self.trail = radar.TrailHistory()
@@ -161,6 +164,11 @@ class Receiver:
             self.rows = radar.recent_aircraft(self.rows)
             self.status = 'Simulation' if self.demo else 'Receiving'
             self.enrich()
+            try:
+                self.log.capture(self.rows,stamp,now)
+                self.log.warning=''
+            except Exception as exc:
+                self.log.warning=str(exc)
         except Exception as exc:
             self.status = str(exc)
             self.rows = []
@@ -203,6 +211,8 @@ class Receiver:
 
     def query(self, action, q):
         store = self.ob.store
+        if action.startswith('lab/'):
+            return self.log.query(action[4:],q)
         if action == 'restart':
             self.restart()
         elif action == 'online':
@@ -287,7 +297,7 @@ class Receiver:
                     a.pop('bearing',None)
             fix = self.ob.location
             receiver_point = (fix.lat,fix.lon) if fix and fix.usable(time.time()) else None
-            return dict(receiverPoint=receiver_point,centreAccuracy=self.centre_accuracy,
+            return dict(version=VERSION,logWarning=self.log.warning,receiverPoint=receiver_point,centreAccuracy=self.centre_accuracy,
                         rows=rows,status=self.status,demo=self.demo,center=self.center,code=self.code,
                         messages=self.count,network=self.remote.status,points=trail.points(q.get('id','')),online=self.online,
                         autoLocation=self.auto_location,catalog=self.catalog_status,
@@ -358,7 +368,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
-        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/coverage.js','/style.css'):
+        if self.headers.get('Host')!=host or self.path not in ('/','/map.js','/globe.js','/app.js','/player.js','/coverage.js','/studio.js','/style.css'):
             return self.send_error(404)
         path = ROOT/('index.html' if self.path=='/' else self.path[1:])
         self.reply(path.read_bytes(),{'.html':'text/html','.js':'text/javascript','.css':'text/css'}[path.suffix])
@@ -388,16 +398,25 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--demo',action='store_true')
     parser.add_argument('--feed',help='Existing aircraft.json path')
-    config = Path(os.getenv('XDG_CONFIG_HOME',Path.home()/'.config'))/'royal-ads-b'/'network-url'
-    source = os.getenv('ROYAL_NETWORK_FEED')
+    config = Path(os.getenv('XDG_CONFIG_HOME',Path.home()/'.config'))/namespace()/'network-url'
+    source = os.getenv('ROYAL_TEST_NETWORK_FEED')
     if source is None and config.is_file():
         source = config.read_text().strip()
     parser.add_argument('--network',default=source,help='Optional HTTP(S) aircraft.json URL')
     parser.add_argument('--device',default='0')
     parser.add_argument('--ppm',type=int,default=0)
-    parser.add_argument('--port',type=int,default=8765)
+    parser.add_argument('--port',type=int,default=8766)
     parser.add_argument('--no-browser',action='store_true')
+    parser.add_argument('--import-stable',action='store_true',help='Copy stable history into an empty testing installation and exit')
     args = parser.parse_args()
+    if args.import_stable:
+        dest=history.db_path()
+        source_db=dest.parent.parent/'royal-ads-b'/dest.name
+        flightlog.snapshot(source_db,dest)
+        print('Imported into',dest)
+        raise SystemExit
+    if not args.demo:
+        flightlog.prepare(history.db_path())
     with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(('127.0.0.1',args.port),Handler) as server:
         host = '127.0.0.1:'+str(server.server_port)
         receiver = Receiver(args,directory)

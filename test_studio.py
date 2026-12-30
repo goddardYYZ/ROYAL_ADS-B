@@ -1,0 +1,37 @@
+import unittest, tempfile, sqlite3, time
+from pathlib import Path
+from types import SimpleNamespace
+from contextlib import closing
+import royal, flightlog, aircraft_history as hist
+
+
+class Studio(unittest.TestCase):
+    def setUp(self):
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root=Path(folder.name)
+        self.r=royal.Receiver(SimpleNamespace(demo=True),folder.name)
+        self.addCleanup(self.r.archive.close)
+        self.r.tick()
+        self.lab=self.r.log.query
+
+    def test_replay(self):
+        info=self.lab('storage',{})
+        self.assertEqual(info['n'],1)
+        self.assertEqual(len(self.lab('replay',dict(at=info['end']))['rows']),18)
+        self.r.log.capture([],info['end'],time.time())
+        self.assertEqual(self.lab('storage',{})['n'],1)
+
+    def test_import(self):
+        src=self.root/'stable'
+        old=hist.HistoryDB(path=src)
+        old.record(royal.simulation(1),time.time())
+        old.close()
+        dest=self.root/'testing'
+        flightlog.snapshot(src,dest)
+        with self.assertRaises(FileExistsError):
+            flightlog.snapshot(src,dest)
+        flightlog.prepare(dest)
+        self.assertEqual(len(list(self.root.glob('before-v2*'))),1)
+        with closing(sqlite3.connect(src)) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],1)

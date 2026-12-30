@@ -121,7 +121,7 @@ class Tests(unittest.TestCase):
         import subprocess
         import sys
         import select
-        cache=self.folder/'royal-ads-b'/'aircraft'
+        cache=self.folder/'royal-ads-b-testing'/'aircraft'
         cache.mkdir(parents=True)
         (cache/'aircraft.sqlite3').touch()
         decoder=self.folder/'dump1090-mutability'
@@ -129,7 +129,7 @@ class Tests(unittest.TestCase):
         decoder.write_text('#!/bin/sh\necho $$ > "$HOME/pid"\nexec /bin/sleep 30\n')
         decoder.chmod(0o755)
         env=dict(os.environ,HOME=str(self.folder),PATH=str(self.folder),
-                 XDG_CACHE_HOME=str(self.folder),ROYAL_NETWORK_FEED='')
+                 XDG_CACHE_HOME=str(self.folder),ROYAL_TEST_NETWORK_FEED='')
         proc=subprocess.Popen([sys.executable,str(royal.ROOT/'royal.py'),'--no-browser','--port','0'],
                               stdout=subprocess.PIPE,text=True,env=env)
         try:

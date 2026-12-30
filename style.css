@@ -111,3 +111,10 @@ a{color:var(--gold)}
 #view{container-type:size}
 @container (max-width:480px){#legend{display:none}}
 @container (max-height:410px){#heatKey,#heatNote,#legend{display:none}#heatPanel{bottom:45px}}
+#labMenu{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+#labMenu button{padding:20px;text-align:left;border-left:3px solid var(--gold)}
+#replay,#seek,#volumeView{width:100%;display:block;margin:12px auto;accent-color:var(--gold)}
+#storage input{max-width:125px}
+#build{font-size:10px;color:var(--gold)}
+#studio{border-color:#897042;color:var(--gold)}
+.pinning #studio{display:none}

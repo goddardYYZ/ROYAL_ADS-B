@@ -1,21 +1,21 @@
-# ROYAL ADS-B
+# ROYAL ADS-B Testing
 
 A standalone Linux aircraft tracker for a local RTL-SDR, with a browser-based 3D globe, offline radar and an optional second receiver. **0.1.0 preview**. Receive-only hobby display. Do not use for navigation or traffic separation.
 
 ## Linux Mint
 
 ```bash
-git clone https://github.com/goddardYYZ/ROYAL_ADS-B.git
-cd ROYAL_ADS-B
+git clone -b testing https://github.com/goddardYYZ/ROYAL_ADS-B.git ROYAL-ADS-B-testing
+cd ROYAL-ADS-B-testing
 bash install.sh --dependencies
-~/.local/bin/royal-ads-b --demo
+~/.local/bin/royal-ads-b-testing --demo
 ```
 
-The installer registers **ROYAL ADS-B** in your applications menu and writes a launcher pointing at this checkout. Keep the folder in place. Omit `--dependencies` if Python 3.9+, Pillow and a decoder are already installed. For a zero-install simulation, run `python3 royal.py --demo`. No receiver required.
+The installer registers **ROYAL ADS-B Testing** in your applications menu and writes a launcher pointing at this checkout. Keep the folder in place. Omit `--dependencies` if Python 3.9+, Pillow and a decoder are already installed. For a zero-install simulation, run `python3 royal.py --demo`. No receiver required.
 
 Demo opens with synthetic Pearson traffic on the offline radar. Click **Satellite** to try the globe. Click **Quit** at the top right to stop the server and its managed decoder. The browser tab can then be closed. External decoder services continue running. Closing the browser alone leaves reception active.
 
-Launch **ROYAL ADS-B** from the menu or run `~/.local/bin/royal-ads-b`. The local page opens at [127.0.0.1:8765](http://127.0.0.1:8765). Live mode starts the satellite globe automatically unless you previously chose radar. If the globe fails to load, the app falls back to radar. **Radar** switches back. Use **Satellite** to return.
+Launch **ROYAL ADS-B Testing** from the menu or run `~/.local/bin/royal-ads-b-testing`. The local page opens at [127.0.0.1:8766](http://127.0.0.1:8766). Live mode starts the satellite globe automatically unless you previously chose radar. If the globe fails to load, the app falls back to radar. **Radar** switches back. Use **Satellite** to return.
 
 ## Browser location without a GPS dongle
 
@@ -53,9 +53,9 @@ Open **Music**, enter a YouTube video or live URL that permits embedding, choose
 
 - The app checks active aircraft.json files in /run for readsb, dump1090-fa, dump1090-mutability and dump1090. Otherwise it tries to start an installed decoder. Close other programs using the same dongle first. Restart only stops a decoder started by this app.
 - Specify `--device 0 --ppm 0` for a managed decoder, or `--feed /path/to/aircraft.json` for an existing local service. Use `--no-browser` to open the page yourself or `--port 8766` to choose another local port.
-- For an optional second receiver, run `~/.local/bin/royal-ads-b --network http://192.168.1.50/tar1090/data/aircraft.json` with your own trusted URL. For menu launches, put the URL alone in `~/.config/royal-ads-b/network-url`. Remove that file to disable. The environment variable ROYAL_NETWORK_FEED overrides the file. Use HTTPS outside a trusted LAN.
+- For an optional second receiver, run `~/.local/bin/royal-ads-b-testing --network http://192.168.1.50/tar1090/data/aircraft.json` with your own trusted URL. For menu launches, put the URL alone in `~/.config/royal-ads-b-testing/network-url`. Remove that file to disable. The environment variable ROYAL_TEST_NETWORK_FEED overrides the file. Use HTTPS outside a trusted LAN.
 - This expects readsb/dump1090 JSON with a current Unix-seconds **now** field and an **aircraft** array. Polling is every five seconds. **NET** marks network aircraft. Local ICAO matches take priority. Remote sightings never enter local history, coverage or records. Demo ignores secondary feeds.
-- Live SQLite storage defaults to `~/.local/share/royal-ads-b/adsb-history.sqlite3`. It starts empty and is separate from Royal-SDR. Demo uses memory only. To reuse an existing compatible Kitty testing history, close both apps and use SQLite backup into the new location before first use. Do not overwrite an archive with new sightings.
+- Live SQLite storage defaults to `~/.local/share/royal-ads-b-testing/adsb-history.sqlite3`. It starts empty and is separate from Royal-SDR. Demo uses memory only. To reuse an existing compatible Kitty testing history, close both apps and use SQLite backup into the new location before first use. Do not overwrite an archive with new sightings.
 
 ## Explore
 
