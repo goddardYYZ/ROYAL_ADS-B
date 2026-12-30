@@ -10,3 +10,4 @@
 - 1.0.0 · Monitor airport runway geometry, approaches, movements and possible go-arounds
 - 1.1.0 · Add airport weather reports, model winds, weather archive and optional precipitation imagery
 - 1.2.0 · Generate dimension-based GLB meshes, adaptive rendering, animated motion and camera modes
+- 2.0.0-beta.1 · Integrate the testing dashboard, fleet lists and end-to-end demo validation

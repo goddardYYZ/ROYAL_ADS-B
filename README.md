@@ -1,6 +1,6 @@
 # ROYAL ADS-B Testing
 
-A standalone Linux aircraft tracker for a local RTL-SDR, with a browser-based 3D globe, offline radar and an optional second receiver. **0.1.0 preview**. Receive-only hobby display. Do not use for navigation or traffic separation.
+A standalone Linux aircraft tracker for a local RTL-SDR, with a browser-based 3D globe, offline radar and an optional second receiver. **2.0.0-beta.1**. Receive-only hobby display. Do not use for navigation or traffic separation.
 
 ## Linux Mint
 
@@ -16,6 +16,56 @@ The installer registers **ROYAL ADS-B Testing** in your applications menu and wr
 Demo opens with synthetic Pearson traffic on the offline radar. Click **Satellite** to try the globe. Click **Quit** at the top right to stop the server and its managed decoder. The browser tab can then be closed. External decoder services continue running. Closing the browser alone leaves reception active.
 
 Launch **ROYAL ADS-B Testing** from the menu or run `~/.local/bin/royal-ads-b-testing`. The local page opens at [127.0.0.1:8766](http://127.0.0.1:8766). Live mode starts the satellite globe automatically unless you previously chose radar. If the globe fails to load, the app falls back to radar. **Radar** switches back. Use **Satellite** to return.
+
+## Testing build · 2.0.0-beta.1
+
+Use a **separate checkout**. The launcher, default port, database, network feed configuration and cache use testing-specific locations. No merge or installation into the stable checkout is needed. The RTL-SDR is still a single physical device. Run one decoder and point both applications at its aircraft.json if needed.
+
+### Optional one-time history import
+
+After installation and **before the first non-demo start**, close the stable application and run:
+
+```bash
+~/.local/bin/royal-ads-b-testing --import-stable
+```
+
+This uses SQLite backup to read the default stable database and create a testing copy. It refuses to replace any existing testing database. It exits after import. Demo is memory-only and can run before import. A v1 database also receives a timestamped backup before schema migration in the testing directory. Allow space for both copies. Old encounters and flat coverage survive. Replay, 3D observations and event history start with newly recorded data.
+
+### First session
+
+1. Open **3D range** in demo. Drag to orbit, select a layer or slice, adjust opacity and compare profiles. The point cloud uses up to 6,000 recent session observations. Binned results persist in live mode. Heights are grouped and exaggerated. Empty airspace is not proof of poor antenna reception.
+2. Select an aircraft. **Predict** toggles the 30, 60 and 300 second straight-course estimate. The nearest approach is to the selected map centre in the next five minutes. Projections are descriptive, with no flight-plan guarantees. A gold diamond marks a possible livery match. The demo uses a sample registration on a synthetic aircraft.
+3. Open **Collection** for your local album. Switch to network to see only aircraft observed on a configured secondary feed. Only local observations earn XP. Completion denominators are the installed reference lists. **Classic groups** retains the previous explorer.
+4. Open **Alerts** to choose priority, quiet hours and muted categories. Watch an aircraft from its details. The app uses in-page notifications exclusively. The journal retains 5,000 records, displays the latest 100 and coalesces repeated messages. The most recent qualifying event can display a banner. Achievements are evaluated when the collection opens.
+5. Under **Tools → Archive · Replay**, choose a profile, time window and compressed payload budget. The default is 30 days or 2,048 MiB, whichever limit is reached first. Limits apply to replay payloads, not the entire SQLite file. Replay shows local frames on a separate north-up scope and flags gaps. Change the profile before comparing antenna setups.
+6. Open **Tools → Statistics · Live** for resizable charts. Drag chart titles to reorder. The time series uses retained local frames, other charts summarize current local traffic. CPU is server process load, RAM is its high-water mark.
+7. In **Operations**, enter an IATA or ICAO code and press **Monitor**. Use **Map** to move to it. This monitors one airport at a time. Runway estimates rely on endpoint elevations, direction, cross-track distance, vertical speed and altitude. A parallel approach, bad pressure reference or sparse feed can produce false detections. The demo has a synthetic runway.
+8. **Weather** requests a report for the monitored airport or Pearson by default. Airport coordinates go to Open-Meteo, the airport identifier goes to AviationWeather.gov. The archive contains only requested snapshots for the last 90 days. Satellite precipitation is an optional static RainViewer composite. The globe and live providers require internet access. Model winds, runways, imagery and estimates are for personal visualization only.
+9. In **Satellite → Camera**, choose a preset, daylight and viewpoint. Select a positioned flight for tracking. Choose **Free** or **Reset** to exit. Cinematic rotates between eligible aircraft. Nearby models represent aircraft families, with approximate dimensions and paint. The gold paint distinguishes livery matches. It is not a reproduction of the real paint scheme.
+
+### Reference data
+
+The app provides 41 representative ICAO aircraft geometries. Dimensions vary by configuration. See the [FAA Aircraft Characteristics Database](https://www.faa.gov/airports/engineering/aircraft_char_database). Country identification uses a limited registration-prefix table. Rarity combines a catalog type count proxy, type frequency at your receiver, personal encounters, age if known and recorded livery matches. The regional component requires at least 30 aircraft. This does not establish true worldwide prevalence or uniqueness. “Unique” means a singleton in the installed type catalog with a paint match and regional evidence.
+
+The three starter matches are [C-GNBN](https://www.planespotters.net/airframe/airbus-a220-300-c-gnbn-air-canada/eyqy7k), [D-ABYT](https://www.jetphotos.com/photo/11741086) and [JA894A](https://www.ana.co.jp/en/jp/international/theme/pikachujet/). They are historical leads and may be out of date. No images are bundled.
+
+Optional UTF-8 CSV files go under `~/.config/royal-ads-b-testing/` (or the XDG configuration root). They load on live startup. Replace the illustrative entries below with data you have permission to use. Multiple dated snapshots are kept distinct.
+
+**fleets.csv** provides airline fleet completion. Without this file, downloaded owner groups are available separately and can represent leasing companies.
+
+```csv
+airline,snapshot,registration
+Example Air,2026-01-01,C-TEST
+```
+
+**liveries.csv** extends the registration matches. Dates are optional and filter the list at startup.
+
+```csv
+registration,type,name,start,end,source
+C-TEST,A320,Example anniversary,2026-01-01,2027-12-31,Local records
+```
+
+Additional sources include [OurAirports runway data](https://ourairports.com/data/), [Aviation Weather Center](https://aviationweather.gov/data/api/), [Open-Meteo](https://open-meteo.com/en/docs) and [RainViewer](https://www.rainviewer.com/api/weather-maps-api.html). Provider coverage, availability and usage terms apply.
 
 ## Browser location without a GPS dongle
 
@@ -76,4 +126,4 @@ Receiver modules adapted from [ROYAL-SDR kitty-testing](https://github.com/godda
 
 ## Checks
 
-Run `python3 -m unittest -v` for local feed, history, coverage, network isolation and loopback API tests. Run `node --check` on each JavaScript file for syntax checks. Hardware reception, a real WebGL globe, device permissions, GPSD, external imagery and lookup services require integration testing on the target machine.
+Run `python3 -m unittest -v` for local feed, history, coverage, network isolation and loopback API tests. Run `node --test test*.cjs` with Node 20+ for UI and loopback integration tests. Hardware reception, a real WebGL globe, device permissions, GPSD, external imagery and lookup services require integration testing on the target machine.

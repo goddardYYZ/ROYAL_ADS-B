@@ -103,3 +103,36 @@ class Studio(unittest.TestCase):
             raw=royal.models.build(code)
             magic,version,size=struct.unpack('<4sII',raw[:12])
             self.assertEqual((magic,version,size),(b'glTF',2,len(raw)))
+
+    def test_launcher_isolation(self):
+        import subprocess,os
+        env=dict(os.environ,HOME=str(self.root),XDG_DATA_HOME=str(self.root/'data'),
+                 XDG_CACHE_HOME=str(self.root/'cache'),XDG_CONFIG_HOME=str(self.root/'config'))
+        stable=self.root/'data'/'royal-ads-b'/'adsb-history.sqlite3'
+        h=hist.HistoryDB(path=stable)
+        h.record(royal.simulation(0),time.time())
+        h.close()
+        old=stable.read_bytes()
+        subprocess.run(['bash','install.sh'],env=env,check=True,capture_output=True)
+        launcher=self.root/'.local/bin/royal-ads-b-testing'
+        self.assertTrue(launcher.exists())
+        self.assertFalse(launcher.with_name('royal-ads-b').exists())
+        subprocess.run([launcher,'--import-stable'],env=env,check=True,capture_output=True)
+        self.assertEqual(stable.read_bytes(),old)
+        self.assertNotEqual(subprocess.run([launcher,'--import-stable'],env=env,capture_output=True).returncode,0)
+        self.assertTrue((self.root/'data/royal-ads-b-testing/adsb-history.sqlite3').exists())
+
+    def test_fleets(self):
+        (self.root/'fleets.csv').write_text('airline,snapshot,registration\nTest,2026-01-01,C-GNBN\nTest,2026-01-01,C-TEST\n')
+        self.r.log.references=royal.identity.load_references(self.root)
+        r=self.lab('collection',dict(source='local'))
+        self.assertEqual(r['airlines']['Test · 2026-01-01'],[1,2])
+
+    def test_trim(self):
+        db=self.r.log.db()
+        with db:
+            db.execute('INSERT INTO frames VALUES(?,?,?,?,?,?)',(1,'old',1,1,b'x',1))
+        self.lab('configure',dict(profile='Roof',days=1,mb=16))
+        self.assertEqual(self.lab('storage',{})['n'],1)
+        self.assertEqual(self.lab('storage',{})['profile'],'Roof')
+        self.assertEqual(len(self.lab('collection',dict(source='local'))['cards']),18)

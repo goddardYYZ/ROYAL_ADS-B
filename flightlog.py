@@ -73,6 +73,7 @@ class FlightLog:
         self.catalog_stamp=None
         self.visits={}
         self.fleets={}
+        self.references={}
         self.recent={}
         self.monitor=motion.Monitor()
         self.ops=operations.Operations()
@@ -215,7 +216,7 @@ class FlightLog:
         counts={k:Counter() for k in ['country','livery','type_code','airline','rarity']}
         owners=Counter()
         for ident,(d,first,last,n) in known.items():
-            record=self.r.data.local.lookup(ident)
+            record=self.r.data.local.lookup(ident.upper())
             if record.get('owner'):
                 owners[record['owner']]+=1
             d={**{k:v for k,v in record.items() if v},**{k:v for k,v in d.items() if v}}
@@ -230,23 +231,40 @@ class FlightLog:
                             ('livery',{v[1] for v in identity.PAINT.values()})]:
             goals[key]=[len(set(counts[key])&targets),len(targets)]
         fleet={k:[v,self.fleets[k]] for k,v in owners.most_common() if k in self.fleets}
+        regs={a.get('registration','').upper() for a in cards if a.get('registration')}
+        airlines={name:[len(regs & members),len(members)] for name,members in self.references.items()}
+        if self.references:
+            targets=set().union(*self.references.values())
+            goals['fleet aircraft']=[len(regs & targets),len(targets)]
         stats=self.r.ob.store.records()
         badges=[]
         if local:
             metrics=[('First contact',len(cards),1),('Plane spotter',len(cards),100),
                      ('Dedicated observer',len(cards),1000),('Archivist',len(cards),10000),
-                     ('Global citizen',len(counts['country']),100),('Fresh paint',len(counts['livery']),1),
+                     ('Passport',len(counts['country']),10),('Fresh paint',len(counts['livery']),1),
                      ('Beyond the horizon',(stats['range'] or {}).get('max_range',0),200),
                      ('Long reach',(stats['range'] or {}).get('max_range',0),300),
                      ('Exceptional reception',(stats['range'] or {}).get('max_range',0),400),
                      ('Busy skies',stats.get('peak_aircraft',[0])[0],100),
                      ('Endurance',stats.get('longest_session',[0])[0],86400),
-                     ('Fleet commander',sum(v==t and t>=5 for v,t in fleet.values()),1)]
+                     ('Fleet commander',sum(v==t for v,t in airlines.values()),1)]
             badges=[dict(name=k,value=round(v,1),goal=t,earned=v>=t) for k,v,t in metrics]
             if len(counts['type_code'])>=10:
                 badges.append(dict(name='Secret · Ten shapes',earned=True,value=10,goal=10))
+        if local:
+            earned=set(self.config.get('earned',[]))
+            unlocked=[b['name'] for b in badges if b['earned'] and b['name'] not in earned]
+            if unlocked:
+                earned.update(unlocked)
+                with db:
+                    db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',('earned',json.dumps(sorted(earned))))
+                    for name in unlocked:
+                        self.event(db,time.time(),'Achievement','',name+' unlocked',1,0)
+                self.config['earned']=sorted(earned)
+            for b in badges:
+                b['earned']=b['name'] in earned
         xp=(10*len(cards)+100*sum(b['earned'] for b in badges)+25*len(counts['country'])) if local else 0
-        return dict(cards=cards,counts=counts,goals=goals,fleets=fleet,badges=badges,xp=xp,
+        return dict(cards=cards,counts=counts,goals=goals,fleets=fleet,airlines=airlines,badges=badges,xp=xp,
                     level=1+int((xp/100)**.5),catalog=self.catalog_stamp)
 
     def volume(self,db,rows,stamp,now):
@@ -315,6 +333,9 @@ class FlightLog:
                 db.execute('INSERT OR REPLACE INTO weather VALUES(?,?,?)',(q['code'],q['stamp'],json.dumps(q)))
                 db.execute('DELETE FROM weather WHERE stamp<?',(time.time()-90*86400,))
             return q
+        if action=='at-time':
+            row=db.execute('SELECT data FROM weather WHERE stamp<=? AND stamp>? ORDER BY stamp DESC LIMIT 1',(q['at'],q['at']-3600)).fetchone()
+            return json.loads(row[0]) if row else {}
         if action=='weather-log':
             return [json.loads(r[0]) for r in self.db().execute('SELECT data FROM weather WHERE airport=? ORDER BY stamp DESC LIMIT 100',(q['code'],))]
         if action=='ops':return self.ops.report(self.db())

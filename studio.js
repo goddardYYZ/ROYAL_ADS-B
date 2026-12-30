@@ -1,9 +1,9 @@
 'use strict'
 const lab=(action,q)=>api('lab/'+action,q)
-const pages={}
+const labPages={}
 function toolsMenu(){
   panel('ROYAL · Testing '+esc(state.version),'<div id="labMenu"></div>')
-  for(const [title,open] of Object.entries(pages)){
+  for(const [title,open] of Object.entries(labPages)){
     const button=document.createElement('button')
     button.textContent=title
     button.onclick=open
@@ -15,17 +15,17 @@ function page(title,html){
   panel(title,btn('labBack','‹ Tools')+html)
   $('labBack').onclick=toolsMenu
 }
-pages['Archive · Replay']=async()=>{
+labPages['Archive · Replay']=async()=>{
   const d=await lab('storage')
   page('Flight recorder','<h3>'+d.n+' snapshots · '+fmt(d.bytes/1048576)+' MiB</h3><p>'+date(d.start)+' to '+date(d.end)+' UTC · '+esc(d.warning)+'</p>'+
-    '<canvas id="replay" width="780" height="370"></canvas><div id="stamp"></div><input type="range" id="seek" step="any" min="'+d.start+'" max="'+d.end+'" value="'+d.end+'">'+btn('play','Play')+
+    btn('replayWeather','Weather at cursor')+'<p id="atWeather"></p><canvas id="replay" width="780" height="370"></canvas><div id="stamp"></div><input type="range" id="seek" step="any" min="'+d.start+'" max="'+d.end+'" value="'+d.end+'">'+btn('play','Play')+
     '<select id="rate">'+[1,5,25,100,500].map(x=>'<option value="'+x+'">'+x+'×</option>').join('')+'</select>'+
     '<h3>Local recording</h3><form id="storage">Antenna <input required id="profile" maxlength="50" value="'+esc(d.profile)+'"> Days <input id="days" type="number" min="1" max="3650" value="'+d.days+'"> MiB <input id="mb" type="number" min="16" max="102400" value="'+d.mb+'">'+btn('apply','Apply')+'</form><p>Lower limits prune old replay frames. Collections are retained.</p>')
   $('storage').onsubmit=async e=>{
     e.preventDefault()
     if((+$('days').value<d.days||+$('mb').value<d.mb)&&!confirm('Permanently trim older replay frames?'))return
     await lab('configure',{profile:$('profile').value,days:$('days').value,mb:$('mb').value})
-    pages['Archive · Replay']()
+    labPages['Archive · Replay']()
   }
   const bar=$('seek'),canvas=$('replay'),g=canvas.getContext('2d')
   let token=0,playing=false
@@ -44,6 +44,11 @@ pages['Archive · Replay']=async()=>{
       g.save();g.translate(x,y);g.rotate((a.track||0)*rad);g.scale(.55,.55);g.fillStyle=gold;g.fill(plane);g.restore()
       g.fillStyle='white';g.fillText(call(a),x+9,y)
     }
+  }
+  $('replayWeather').onclick=async()=>{
+    const at=+bar.value
+    const wx=await lab('at-time',{at})
+    if(canvas.isConnected)$('atWeather').textContent=wx.code?wx.code+' · '+date(wx.stamp)+' UTC · '+(wx.metar||'No METAR'):'No airport observation recorded in the preceding hour.'
   }
   bar.oninput=frame
   $('play').onclick=()=>{playing=!playing;if(+bar.value>=d.end)bar.value=d.start;$('play').textContent=playing?'Pause':'Play'}
@@ -72,6 +77,7 @@ async function album(source='local'){
     (source==='local'&&localStorage.progression!=='off'?'<p>'+r.xp+' XP · Level '+r.level+' · '+ranks[Math.min(5,Math.floor(r.level/5))]+'</p><div class="badges">'+r.badges.map(b=>'<span class="'+(b.earned?'earned':'')+'">'+(b.earned?'◆ ':'')+esc(b.name)+' '+b.value+'/'+b.goal+'</span>').join('')+'</div>':'')+
     btn('progress',localStorage.progression==='off'?'Show progression':'Hide progression')+
     '<h3>Reference set completion</h3>'+Object.entries(r.goals).map(([k,v])=>meter(k,v)).join('')+
+    '<details><summary>Airline fleet completion</summary>'+(Object.keys(r.airlines).length?Object.entries(r.airlines).map(([k,v])=>meter(k,v)).join(''):'<p>Supply a dated fleets.csv in the testing configuration directory. See README for the format.</p>')+'</details>'+
     '<details><summary>Catalog fleets by registered owner · '+(r.catalog?date(r.catalog):'offline catalog required')+'</summary><p>Owner groups can include lessors. Counts reflect membership in the downloaded snapshot.</p>'+Object.entries(r.fleets).map(([k,v])=>meter(k,v)).join('')+'</details>'+
     '<p>Scores use catalog type counts, local type frequency and encounter counts. Paint matches are historical leads. Confirm against a recent photograph.</p>'+
     '<input id="cardSearch" placeholder="Find a registration or type"><select id="facet">'+Object.keys(r.counts).map(k=>'<option>'+k+'</option>').join('')+'</select><select id="choice"></select><div id="cards"></div>'+btn('more','More'))
@@ -99,7 +105,7 @@ async function album(source='local'){
   $('choice').onchange=$('cardSearch').oninput=show
   $('facet').onchange()
 }
-pages.Collection=$('collection').onclick=()=>album()
+labPages.Collection=$('collection').onclick=()=>album()
 let lastAlert=0
 function updateInbox(){
   if($('build'))$('build').textContent='T '+state.version
@@ -110,13 +116,24 @@ function updateInbox(){
   $('inbox').classList.add('on')
   const hour=new Date().getHours(),start=Number(localStorage.quietStart||0),end=Number(localStorage.quietEnd||0)
   const quiet=start<end?hour>=start&&hour<end:hour>=start||hour<end
-  if(!quiet&&a.priority>=Number(localStorage.minPriority||2)&&Date.now()/1000-a.stamp<10)notify(a.message)
+  if(!String(localStorage.silentKinds||'').split('|').includes(a.kind)&&!quiet&&a.priority>=Number(localStorage.minPriority||2)&&Date.now()/1000-a.stamp<10)notify(a.message)
 }
-pages['Notification history']=$('inbox').onclick=async()=>{
+labPages['Notification history']=$('inbox').onclick=async()=>{
   const rows=await lab('alerts')
   $('inbox').classList.remove('on')
   page('In-app alerts','<h3>Banner preferences</h3><label>Priority <select id="priority"><option value="1">Normal</option><option value="2">High</option><option value="3">Critical</option><option value="4">Silent</option></select></label> Quiet hours <input id="startHour" type="number" min="0" max="23"> to <input id="endHour" type="number" min="0" max="23"><p>Local hours. Equal times disable quiet hours. Click a row to select a live aircraft.</p>'+
     table(['UTC','Event','Aircraft','Message'],rows.map(a=>tr(a.address,[date(a.stamp),a.kind,a.address,a.message]))))
+  const muted=new Set(String(localStorage.silentKinds||'').split('|'))
+  const div=document.createElement('details')
+  div.innerHTML='<summary>Mute individual banner types</summary>'
+  for(const name of ['Receiver','Rarity','Watchlist','Livery','Squawk','Achievement','Circling','Holding','Descent','Possible go-around','Arrival estimate','Departure estimate']){
+    const b=document.createElement('button')
+    b.textContent=name
+    b.classList.toggle('on',muted.has(name))
+    b.onclick=()=>{if(muted.has(name))muted.delete(name);else muted.add(name);b.classList.toggle('on',muted.has(name));localStorage.silentKinds=[...muted].join('|')}
+    div.append(b)
+  }
+  $('body').querySelector('table').before(div)
   for(const [id,key,fallback] of [['priority','minPriority',2],['startHour','quietStart',0],['endHour','quietEnd',0]]){
     $(id).value=localStorage[key]||fallback
     $(id).onchange=e=>{if(e.target.validity.valid)localStorage[key]=e.target.value}
@@ -142,7 +159,7 @@ async function observatory(query={},mode=0,layer=-1){
     observatory(row?{site:row.site,profile:row.profile}:{},m.value,h.value)
   }
   $('group').onchange=$('refreshVolume').onclick=reload
-  $('antenna').onclick=pages['Archive · Replay']
+  $('antenna').onclick=labPages['Archive · Replay']
   const palette=['#8996ac','#5bddaf','#55d9ed','#679dff','#a38dfa','#d779ff','#ffc165']
   function paint(){
     const mode=+m.value,angle=volumeAngle,tilt=mode===4?0:volumeTilt
@@ -219,8 +236,8 @@ async function observatory(query={},mode=0,layer=-1){
   }
   paint()
 }
-pages['Observatory · 3D range']=$('volumeBtn').onclick=()=>observatory()
-pages['Statistics · Live']=async()=>{
+labPages['Observatory · 3D range']=$('volumeBtn').onclick=()=>observatory()
+labPages['Statistics · Live']=async()=>{
   page('Live statistics','<select id="span">'+[[900,'15 min'],[3600,'Hour'],[86400,'Day'],[604800,'Week'],[2592000,'Month'],[7776000,'90 days'],[31536000,'Year']].map(([n,t])=>'<option value="'+n+'">'+t+'</option>').join('')+'</select><div id="numbers"></div><p>Drag charts to reorder. Resize from the bottom right. Time series covers retained local frames.</p><div id="charts"></div>')
   const root=$('charts'),span=$('span')
   span.value=localStorage.span||3600
@@ -237,7 +254,7 @@ pages['Statistics · Live']=async()=>{
       if(drag==null||drag===i)return
       order=order.filter(v=>v!==drag);order.splice(order.indexOf(i),0,drag)
       localStorage.chartOrder=JSON.stringify(order)
-      pages['Statistics · Live']()
+      labPages['Statistics · Live']()
     }
     root.append(el)
   }
@@ -277,7 +294,7 @@ pages['Statistics · Live']=async()=>{
     }
     setTimeout(update,3000)
   }
-  span.onchange=()=>{localStorage.span=span.value;pages['Statistics · Live']()}
+  span.onchange=()=>{localStorage.span=span.value;labPages['Statistics · Live']()}
   update()
 }
 async function operationsPage(){
@@ -307,7 +324,7 @@ async function operationsPage(){
   const timer=setInterval(()=>{if(!root.isConnected||!$('panel').open)clearInterval(timer);else update()},4000)
   update()
 }
-pages.Operations=$('ops').onclick=operationsPage
+labPages.Operations=$('ops').onclick=operationsPage
 let radarWeather=null
 function rainLayer(d){
   if(radarWeather){
@@ -351,8 +368,8 @@ async function conditions(){
     page('Weather log · '+d.code,table(['UTC','°C','kt','Cloud %','METAR'],rows.map(r=>tr('',[date(r.stamp),r.model?.temperature_2m,r.model?.wind_speed_10m,r.model?.cloud_cover,r.metar]))))
   }
 }
-pages.Weather=$('wx').onclick=conditions
-pages['Graphics & cameras']=$('cameras').onclick=cameraPanel
+labPages.Weather=$('wx').onclick=conditions
+labPages['Graphics & cameras']=$('cameras').onclick=cameraPanel
 setInterval(()=>{
   if(viewMode!=='Cinematic'||quitting||pinDraft||!tilesOn||inTable||$('panel').open)return
   const candidates=filtered().filter(a=>valid(a)&&a.details.shape&&Number(altitude(a))>0)

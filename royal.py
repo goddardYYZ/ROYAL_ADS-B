@@ -79,6 +79,7 @@ class Receiver:
         self.remote = Secondary(None if self.demo else getattr(args,'network',None))
         self.archive = history.HistoryDB(self.demo)
         self.log = flightlog.FlightLog(self)
+        self.log.references=getattr(args,'references',{})
         self.ob = obs.ObservatoryPage(self, self.archive)
         self.data = info.Enrichment(info.LocalDatabase(Path(directory)/'empty') if self.demo else None)
         self.trail = radar.TrailHistory()
@@ -174,13 +175,21 @@ class Receiver:
             self.status = 'Simulation' if self.demo else 'Receiving'
             self.enrich()
             try:
-                self.log.capture(self.rows,stamp,now)
+                self.log.capture(radar.recent_aircraft(rows),stamp,now)
                 self.log.warning=''
             except Exception as exc:
                 self.log.warning=str(exc)
         except Exception as exc:
+            was_live=self.status=='Receiving'
             self.status = str(exc)
             self.rows = []
+            self.log.ops.queue=[]
+            if was_live:
+                try:
+                    with self.log.db() as db:
+                        self.log.event(db,now,'Receiver','','Local receiver disconnected',3,60)
+                except Exception as error:
+                    self.log.warning=str(error)
 
     def enrich(self):
         if self.pending and self.pending.done():
@@ -445,6 +454,7 @@ if __name__=='__main__':
         raise SystemExit
     if not args.demo:
         flightlog.prepare(history.db_path())
+        args.references=identity.load_references(config.parent)
     with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(('127.0.0.1',args.port),Handler) as server:
         host = '127.0.0.1:'+str(server.server_port)
         receiver = Receiver(args,directory)

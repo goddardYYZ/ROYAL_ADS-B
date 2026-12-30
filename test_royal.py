@@ -213,7 +213,7 @@ class Tests(unittest.TestCase):
                 self.assertIn('errorMessage',post('profile',id='c00000'))
                 with self.assertRaises(HTTPError):
                     urlopen(origin+'/state',b'{}')
-                for path in ('/','/app.js','/map.js','/globe.js','/player.js','/coverage.js','/style.css'):
+                for path in ('/','/app.js','/map.js','/globe.js','/player.js','/coverage.js','/shapes.js','/camera.js','/studio.js','/style.css'):
                     with urlopen(origin+path) as response:
                         self.assertTrue(response.read())
                 self.assertFalse(royal.history.db_path().exists())

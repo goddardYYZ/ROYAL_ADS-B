@@ -45,7 +45,7 @@ EC45 13 11 rotor""".splitlines():
         TYPES[typ]=(float(length),float(span),shape)
 
 PREFIX=dict(item.split(':') for item in
-    'C:Canada N:USA G:UK D:Germany F:France I:Italy PH:Netherlands EI:Ireland OE:Austria HB:Switzerland OO:Belgium CS:Portugal EC:Spain TC:Türkiye SE:Sweden LN:Norway OY:Denmark OH:Finland SP:Poland OK:Czechia HA:Hungary YR:Romania JA:Japan HL:South-Korea VT:India VH:Australia ZK:New-Zealand A6:UAE A7:Qatar HZ:Saudi-Arabia 9V:Singapore XA:Mexico XB:Mexico PR:Brazil PT:Brazil PP:Brazil ZS:South-Africa TF:Iceland LX:Luxembourg'.split())
+    '4X:Israel ZS:South-Africa RA:Russia UR:Ukraine 9H:Malta 9M:Malaysia 9K:Kuwait A9C:Bahrain A4O:Oman A6:UAE A7:Qatar AP:Pakistan C:Canada N:USA G:UK D:Germany F:France I:Italy PH:Netherlands EI:Ireland OE:Austria HB:Switzerland OO:Belgium CS:Portugal EC:Spain TC:Türkiye SE:Sweden LN:Norway OY:Denmark OH:Finland SP:Poland OK:Czechia HA:Hungary YR:Romania JA:Japan HL:South-Korea VT:India VH:Australia ZK:New-Zealand HZ:Saudi-Arabia 9V:Singapore XA:Mexico XB:Mexico PR:Brazil PT:Brazil PP:Brazil TF:Iceland LX:Luxembourg'.split())
 
 
 def describe(details):
@@ -74,15 +74,20 @@ def score(d,world,regional,total,encounters):
     reg=str(d.get('registration') or '').upper()
     typ=d.get('type_code')
     paint=PAINT.get(reg)
-    if paint and typ and typ!=paint[0]:
+    if paint and paint[0] and typ and typ!=paint[0]:
         paint=None
     if paint:
         d.update(livery=paint[1],livery_reference=paint[2])
-    count=world.get(typ)
+    count=world.get(typ) if typ else None
     global_score=max(0,round(100-25*math.log10(count))) if count else None
     local=round(100/(1+regional.get(typ,0)*30/total)) if total>=30 and regional.get(typ) else None
     personal=round(100/(1+.4*(encounters-1))) if encounters else None
-    values=[(global_score,30),(local,25),(100 if paint else 0,20),(personal,10)]
+    import datetime
+    year=str(d.get('year',''))
+    age=datetime.date.today().year-int(year) if re.fullmatch('[0-9]{4}',year) else None
+    age_score=min(age*2,100) if age is not None and 0<=age<=130 else None
+    if age_score is not None:d['age_years']=age
+    values=[(global_score,30),(local,25),(100 if paint else 0,20),(personal,10),(age_score,10)]
     available=[(v,w) for v,w in values if v is not None]
     raw=round(sum(v*w for v,w in available)/sum(w for _,w in available))
     # Unknown fleet sizes do not earn scarcity points. Reserve Unique for curated evidence.
@@ -93,6 +98,38 @@ def score(d,world,regional,total,encounters):
         d['rarity']='Insufficient data'
     else:
         d['rarity']=TIERS[index]
+    if count==1 and paint and local is not None:
+        d['rarity']='Unique'
+        raw=100
+        index=6
     d.update(tier=index,overall=raw,global_score=global_score,regional_score=local,
              personal_score=personal,evidence_weight=sum(w for _,w in available))
     return d
+
+
+def load_references(root):
+    """Optional local, dated registration lists. No credentials or external fetches."""
+    import csv
+    from datetime import date
+    fleets={}
+    path=root/'fleets.csv'
+    if path.is_file():
+        with path.open(encoding='utf-8-sig') as f:
+            for item in csv.DictReader(f):
+                name=item.get('airline','').strip()
+                stamp=item.get('snapshot','').strip()
+                reg=item.get('registration','').strip().upper()
+                if name and reg and re.fullmatch(r'\d{4}-\d{2}-\d{2}',stamp):
+                    fleets.setdefault(name+' · '+stamp,set()).add(reg)
+    path=root/'liveries.csv'
+    if path.is_file():
+        today=date.today().isoformat()
+        with path.open(encoding='utf-8-sig') as f:
+            for item in csv.DictReader(f):
+                reg=item.get('registration','').strip().upper()
+                name=item.get('name','').strip()
+                start=item.get('start','') or '0000-01-01'
+                end=item.get('end','') or '9999-12-31'
+                if name and reg and start<=today<=end:
+                    PAINT[reg]=(item.get('type','').upper(),name,item.get('source','Local list'))
+    return fleets

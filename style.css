@@ -135,3 +135,29 @@ summary{cursor:pointer;margin:14px auto}
 #charts section{width:48%;min-width:240px;resize:both;overflow:auto}
 #charts canvas{display:block;width:100%;margin-top:7px}
 #charts strong{cursor:move}
+/* Testing console. Keep every navigation control reachable at laptop widths. */
+header{display:grid;grid-template-columns:minmax(200px,1fr) repeat(6,max-content);gap:10px;padding:12px 18px 0;background:linear-gradient(110deg,#191b1d,#0b1015 60%)}
+header nav{grid-row:2;grid-column:1/-1;display:flex;flex-wrap:wrap;padding:0;gap:6px;border-top:1px solid #252f36}
+header nav button{padding:12px 14px;border-radius:0;border:0;border-bottom:2px solid transparent}
+header nav button.on{background:#2b241956;border-bottom-color:var(--gold)}
+#build{letter-spacing:1px}
+#clock{margin:0 14px}
+#strip{gap:7px}
+#tools{right:14px}
+#labMenu button{background:linear-gradient(120deg,#30291f50,#141d26);font-weight:600}
+#labMenu button:hover{background:#30291f}
+#body{scrollbar-color:#615139 #11171c}
+#inspect dl{font-variant-numeric:tabular-nums}
+#inspect dd{max-height:90px;overflow:auto}
+#inspect .bar{position:sticky;top:-18px;background:var(--panel);padding:5px 0}
+#inbox.on::before{content:'● ';color:var(--gold)}
+#quit{color:#f4a899}
+#view:has(#earth[hidden]) #cameras{display:none}
+@media(max-width:940px){
+  header{display:flex;flex-wrap:wrap;padding:7px 10px;gap:6px}
+  header nav{flex-wrap:nowrap;overflow-x:auto}
+  header nav button{padding:8px}
+  .brand{margin-right:auto}
+  #settings{margin-left:0}
+}
+@media(max-height:720px){header{padding-top:5px;gap:3px}header nav button{padding-block:7px}#tools button{padding:5px}}
